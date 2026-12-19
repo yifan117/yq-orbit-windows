@@ -1,0 +1,49 @@
+using System.Windows;
+using Orbit.Windows.Views;
+
+namespace Orbit.Windows;
+
+/// <summary>The first-run guide takes the place of the tabs until it's finished or skipped.</summary>
+public partial class IslandWindow
+{
+    private GuideView? _guide;
+
+    /// <summary>Opens the guide, also for someone who wants to see it again.</summary>
+    public void StartGuide()
+    {
+        App.Host.Settings.ShowGuide = true;
+        _guide = null;
+        Expand(null);
+    }
+
+    /// <summary>Returns to the same step if Orbit was closed partway, such as when trying its shortcut.</summary>
+    private void OpenGuide()
+    {
+        _guide ??= new GuideView(this, FinishGuide);
+        if (ReferenceEquals(Page.Content, _guide)) return;
+        (Page.Content as IslandView)?.Hidden();
+        TabStrip.Visibility = Visibility.Collapsed;
+        Page.Content = _guide;
+        _guide.Shown();
+    }
+
+    private void FinishGuide()
+    {
+        EndGuide();
+        Expand(null);
+        _tabButtons[_tab].Focus();
+    }
+
+    private void SkipGuide()
+    {
+        EndGuide();
+        Collapse();
+    }
+
+    private void EndGuide()
+    {
+        App.Host.Settings.ShowGuide = false;
+        App.Host.Save();
+        _guide = null;
+    }
+}

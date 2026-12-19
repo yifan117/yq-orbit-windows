@@ -1,13 +1,25 @@
 name: Package
 
-# Builds the Windows ZIP from this repository. It never publishes a release.
+# Builds the Windows ZIP and setup program from this repository and tests them. It never publishes a release.
 on:
   push:
     tags: ['v*']
+  pull_request:
+    paths:
+      - .github/workflows/package.yml
+      - installer/**
+      - src/**
+      - tests/live/**
+      - tools/package.ps1
+      - Directory.Build.props
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
   package:
@@ -27,11 +39,59 @@ jobs:
           if ($env:GITHUB_REF_NAME -ne "v$version") { throw "Tag $env:GITHUB_REF_NAME does not match version $version" }
       - run: dotnet test Orbit.sln -c Release
       - run: ./tools/package.ps1
+      - run: ./installer/get-inno.ps1
+      - run: ./installer/build.ps1
       - uses: actions/upload-artifact@v7
         with:
           name: orbit-windows-x64-${{ github.sha }}
           path: |
             dist/orbit-windows-x64.zip
             dist/orbit-windows-x64.zip.sha256
+            dist/orbit-windows-setup.exe
+            dist/orbit-windows-setup.exe.sha256
           if-no-files-found: error
           compression-level: 0
+      - name: Build an older setup program to update from
+        run: |
+          dotnet publish src/Orbit.Windows -c Release -r win-x64 --self-contained true -o dist/old -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -p:Version=0.0.9
+          if ($LASTEXITCODE) { throw 'Publishing failed' }
+          Copy-Item dist/Orbit/* dist/old -Exclude Orbit.exe
+          ./installer/build.ps1 -Source dist/old -Output dist/old-setup
+      - uses: actions/upload-artifact@v7
+        with:
+          name: for-testing-only-older-setup
+          path: dist/old-setup/orbit-windows-setup.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  # On a computer that has never had Orbit or the build tools' output on it.
+  try:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: orbit-windows-x64-${{ github.sha }}
+          path: new
+      - uses: actions/download-artifact@v8
+        with:
+          name: for-testing-only-older-setup
+          path: old
+      - run: Expand-Archive new/orbit-windows-x64.zip portable
+      - name: Try the first-run guide
+        shell: powershell
+        run: ./tests/live/guide.ps1 -Exe portable/Orbit/Orbit.exe -Screens screens
+      - name: Try setup
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: ./tests/live/setup.ps1 -Setup (Resolve-Path new/orbit-windows-setup.exe) -OldSetup (Resolve-Path old/orbit-windows-setup.exe) -Portable (Resolve-Path portable/Orbit) -Screens screens
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: screenshots
+          path: screens

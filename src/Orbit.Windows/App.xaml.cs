@@ -10,6 +10,7 @@ public partial class App : Application
     private const string InstanceName = "YQSoftwareSolutions.Orbit.Windows";
     private Mutex? _instance;
     private EventWaitHandle? _wake;
+    private EventWaitHandle? _quit;
     private WinForms.NotifyIcon? _tray;
     private IslandWindow? _island;
 
@@ -46,6 +47,9 @@ public partial class App : Application
             return;
         }
 
+        // Setup uses this to close Orbit before it replaces or removes the program. See installer/orbit.iss.
+        _quit = new EventWaitHandle(false, EventResetMode.AutoReset, InstanceName + ".Quit");
+
         Host = new OrbitHost(Dispatcher);
         ApplyHighlight(Host.Settings.Highlight);
         Host.Notify += (title, body) => _tray?.ShowBalloonTip(4000, title, body, WinForms.ToolTipIcon.None);
@@ -55,9 +59,10 @@ public partial class App : Application
         CreateTray();
 
         var background = e.Args.Contains("--background");
-        if (!background) _island.Expand(IslandTab.Music);
+        if (!background) _island.Expand(Host.Settings.ShowGuide ? null : IslandTab.Music);
 
         ThreadPool.RegisterWaitForSingleObject(_wake, (_, _) => Dispatcher.InvokeAsync(() => _island?.Expand(null)), null, -1, false);
+        ThreadPool.RegisterWaitForSingleObject(_quit, (_, _) => Dispatcher.InvokeAsync(Quit), null, -1, true);
         DispatcherUnhandledException += (_, args) =>
         {
             // Keep the island running; a failed refresh shouldn't take the app down.
@@ -133,6 +138,7 @@ public partial class App : Application
         }
         if (Host is not null) Host.Dispose();
         _wake?.Dispose();
+        _quit?.Dispose();
         _instance?.Dispose();
         base.OnExit(e);
     }
