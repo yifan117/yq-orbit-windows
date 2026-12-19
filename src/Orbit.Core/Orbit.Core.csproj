@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Orbit.Core.Tests" />
+    <InternalsVisibleTo Include="Orbit" />
   </ItemGroup>
 </Project>
