@@ -1,0 +1,43 @@
+# Orbit for Windows by YQ Software Solutions
+
+Music controls, a file shelf, Focus and break timers, Keep awake, AI usage and small text tools, in a panel at the top of your Windows desktop. It is the Windows edition of [Orbit for Mac](https://github.com/yifan117/yq-orbit).
+
+**0.1.0 Beta 1 is in development.** There is no signed download yet. To try it, build it from source.
+
+## What it does
+
+- **Music** controls the app Windows lists as playing, such as Spotify or a browser. Skip and seek work when that app supports them.
+- **Shelf** holds up to 24 files between apps. Drop them in, then drag copies out. Your originals stay where they are.
+- **Focus** runs focus and break timers, with presets and an optional automatic next timer.
+- **Awake** stops your PC going to sleep on its own, for a set time or until you stop it. Choosing Sleep or closing the lid still works as usual.
+- **AI usage** shows what is left of your ChatGPT and Claude allowances, and can estimate token costs from local logs.
+- **Tools** has clipboard history, app volume, world clocks, a math pad, text cleanup, dev tools and text comparison.
+
+Click the pill at the top of the screen to open Orbit. Press **Ctrl+Alt+O** to open or close it from anywhere, or **Ctrl+Alt+K** for Tools. The pill hides while a full-screen app is running.
+
+## Privacy
+
+Orbit has no account, analytics or server of its own. These features are off until you turn them on:
+
+- **Clipboard history** stays in memory, is cleared when you quit, and skips copies that password managers mark as private.
+- **Allowance checks** run the Codex or Claude Code program already on your PC, which contacts its own provider. Orbit never reads your sign-in details.
+- **Local history** reads token counts from Codex and Claude Code logs on your PC. Nothing is uploaded.
+
+Settings are stored in `%APPDATA%\YQ Software Solutions\Orbit`.
+
+## Build from source
+
+You need Windows 10 version 2004 or later and the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
+
+```powershell
+dotnet test Orbit.sln
+dotnet run --project src/Orbit.Windows
+```
+
+`Orbit.Core` holds the logic and has no user interface code, so it can be tested on its own. `Orbit.Windows` holds the panel and everything that talks to Windows.
+
+To draw every page with sample data, for reviewing a visual change, run a debug build with `--snapshots FOLDER`. Run `tools/make-icon.ps1` to redraw the app icon.
+
+## Licence
+
+[GPL-3.0-or-later](LICENSE). See [NOTICE](NOTICE.md) for origins and third-party components, and [TRADEMARKS](TRADEMARKS.md) for use of the Orbit name and artwork. Report security issues privately, as described in [SECURITY](SECURITY.md).
