@@ -11,8 +11,10 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using Orbit.Core;
 using Orbit.Core.Timers;
+using Orbit.Core.Tools;
 using Orbit.Windows.Platform;
 using Orbit.Windows.Views;
+using Orbit.Windows.Views.Tools;
 
 namespace Orbit.Windows;
 
@@ -22,22 +24,16 @@ namespace Orbit.Windows;
 /// </summary>
 public partial class IslandWindow : Window
 {
-    private static readonly (IslandTab Tab, string Glyph, string Label)[] TabItems =
-    [
-        (IslandTab.Music, Glyphs.Music, "Music"), (IslandTab.Shelf, Glyphs.Shelf, "Shelf"),
-        (IslandTab.Focus, Glyphs.Focus, "Focus"), (IslandTab.Awake, Glyphs.Awake, "Awake"),
-        (IslandTab.Usage, Glyphs.Usage, "AI usage"), (IslandTab.Tools, Glyphs.Tools, "Tools"),
-        (IslandTab.Settings, Glyphs.Settings, "Settings"),
-    ];
-
     private readonly Dictionary<IslandTab, IslandView> _views = [];
-    private readonly Dictionary<IslandTab, RadioButton> _tabButtons = [];
+    private readonly Dictionary<string, RadioButton> _tabButtons = [];
     private readonly DispatcherTimer _hoverOpen = new() { Interval = TimeSpan.FromMilliseconds(180) };
     private readonly DispatcherTimer _hoverClose = new() { Interval = TimeSpan.FromMilliseconds(600) };
     private readonly List<HotKey> _hotKeys = [];
     private IslandTab _tab = IslandTab.Music;
     private bool _openedByHover;
     private bool _dragging;
+    private bool _selectingTab;
+    private IntPtr _appBefore;
 
     public IslandWindow()
     {
@@ -45,21 +41,7 @@ public partial class IslandWindow : Window
         RestorePosition();
         PillMark.Content = Ui.Mark(18);
         MenuMark.Content = Ui.Mark(17);
-        foreach (var (tab, glyph, label) in TabItems)
-        {
-            // Settings is the gear on the right, as on the Mac.
-            var iconOnly = tab == IslandTab.Settings;
-            var button = new RadioButton
-            {
-                Tag = glyph, Content = iconOnly ? null : label, GroupName = "Tabs", Style = Ui.Style("TabButton"),
-                ToolTip = iconOnly ? label : null,
-            };
-            AutomationProperties.SetName(button, label);
-            DockPanel.SetDock(button, iconOnly ? Dock.Right : Dock.Left);
-            button.Checked += (_, _) => Show(tab);
-            _tabButtons[tab] = button;
-            Tabs.Children.Add(button);
-        }
+        BuildTabs();
 
         _hoverOpen.Tick += (_, _) =>
         {
@@ -92,6 +74,8 @@ public partial class IslandWindow : Window
         SystemEvents.UserPreferenceChanged += OnPreferenceChanged;
         App.Host.Changed += UpdateNow;
         App.Host.Tick += OnTick;
+        App.Host.Layout.Changed += BuildTabs;
+        Deactivated += (_, _) => _appBefore = IntPtr.Zero; // The user has moved to another app themselves.
         UpdateNow();
     }
 
@@ -116,7 +100,7 @@ public partial class IslandWindow : Window
         var open = new HotKey(source, 1, modifiers, (uint)KeyInterop.VirtualKeyFromKey(Key.O));
         open.Pressed += Toggle;
         var tools = new HotKey(source, 2, modifiers, (uint)KeyInterop.VirtualKeyFromKey(Key.K));
-        tools.Pressed += () => Expand(IslandTab.Tools);
+        tools.Pressed += SearchTools;
         _hotKeys.AddRange([open, tools]);
         Place();
     }
@@ -136,25 +120,45 @@ public partial class IslandWindow : Window
 
     public void Expand(IslandTab? tab) => Expand(tab, activate: true);
 
+    /// <summary>Opens Tools, ready to type.</summary>
+    public void SearchTools()
+    {
+        Expand(IslandTab.Tools);
+        Tools.StartSearch();
+    }
+
+    public void EditTools()
+    {
+        Expand(IslandTab.Tools);
+        Tools.Edit();
+    }
+
     private void Expand(IslandTab? tab, bool activate)
     {
         var wasExpanded = IsExpanded;
         IsExpanded = true;
-        if (!wasExpanded) ChooseDirection();
+        if (!wasExpanded)
+        {
+            ChooseDirection();
+            _appBefore = activate ? NativeMethods.GetForegroundWindow() : IntPtr.Zero;
+        }
         _openedByHover = false;
         Visibility = Visibility.Visible;
         Pill.Visibility = Visibility.Collapsed;
         Panel.Visibility = Visibility.Visible;
         var target = tab ?? _tab;
-        if (_tabButtons[target].IsChecked != true) _tabButtons[target].IsChecked = true; // Shows the page.
-        else if (!wasExpanded) Show(target);
+        if (!wasExpanded || target != _tab) Show(target);
         if (!wasExpanded) Animate();
         if (activate) Activate();
     }
 
-    public void Collapse()
+    /// <param name="returnFocus">Give the keyboard back to the app the user was in, so they can keep typing or paste.</param>
+    public void Collapse(bool returnFocus = true)
     {
         if (!IsExpanded) return;
+        if (returnFocus && IsActive && _appBefore != IntPtr.Zero && _appBefore != new WindowInteropHelper(this).Handle)
+            NativeMethods.SetForegroundWindow(_appBefore);
+        _appBefore = IntPtr.Zero;
         IsExpanded = false;
         _openedByHover = false;
         (Page.Content as IslandView)?.Hidden();
@@ -173,26 +177,105 @@ public partial class IslandWindow : Window
         Panel.BeginAnimation(OpacityProperty, new DoubleAnimation(0.2, 1, duration));
     }
 
+    private ToolsView Tools => (ToolsView)View(IslandTab.Tools);
+
+    private IslandView View(IslandTab tab)
+    {
+        if (_views.TryGetValue(tab, out var view)) return view;
+        view = tab switch
+        {
+            IslandTab.Music => new MusicView(),
+            IslandTab.Shelf => new ShelfView(),
+            IslandTab.Focus => new FocusView(),
+            IslandTab.Awake => new AwakeView(),
+            IslandTab.Usage => new UsageView(),
+            IslandTab.Tools => new ToolsView(this),
+            _ => new SettingsView(this),
+        };
+        if (view is ToolsView tools) tools.Navigated += SelectTab;
+        return _views[tab] = view;
+    }
+
     private void Show(IslandTab tab)
     {
         _tab = tab;
-        if (!_views.TryGetValue(tab, out var view))
-        {
-            view = tab switch
-            {
-                IslandTab.Music => new MusicView(),
-                IslandTab.Shelf => new ShelfView(),
-                IslandTab.Focus => new FocusView(),
-                IslandTab.Awake => new AwakeView(),
-                IslandTab.Usage => new UsageView(),
-                IslandTab.Tools => new ToolsView(),
-                _ => new SettingsView(this),
-            };
-            _views[tab] = view;
-        }
+        var view = View(tab);
         if (!ReferenceEquals(Page.Content, view)) (Page.Content as IslandView)?.Hidden();
         Page.Content = view;
         if (IsExpanded) view.Shown();
+        SelectTab();
+    }
+
+    /// <summary>Fills the tab bar in the user's order, with Settings as the gear on the right, as on the Mac.</summary>
+    private void BuildTabs()
+    {
+        Tabs.Children.Clear();
+        _tabButtons.Clear();
+        var settings = ToolRegistry.Page(IslandTab.Settings).TabId;
+        foreach (var id in App.Host.Layout.Tabs.Append(settings))
+        {
+            var (label, glyph) = ToolRegistry.Tab(id);
+            var button = new RadioButton { Tag = glyph, Content = label, GroupName = "Tabs", Style = Ui.Style("TabButton") };
+            AutomationProperties.SetName(button, label);
+            DockPanel.SetDock(button, id == settings ? Dock.Right : Dock.Left);
+            button.Checked += (_, _) => { if (!_selectingTab) ChooseTab(id); };
+            _tabButtons[id] = button;
+            Tabs.Children.Add(button);
+        }
+        IconOnly(_tabButtons[settings]);
+
+        // Long names may not all fit, so the widest pinned tools show just their icon.
+        var room = Panel.Width - Panel.Padding.Left - Panel.Padding.Right - 8;
+        var icon = Width(_tabButtons[settings]);
+        var needed = _tabButtons.Values.Sum(Width);
+        foreach (var button in _tabButtons.Where(t => IsTool(t.Key)).Select(t => t.Value).OrderByDescending(Width).ToList())
+        {
+            if (needed <= room) break;
+            needed -= Width(button) - icon;
+            IconOnly(button);
+        }
+        SelectTab();
+
+        static double Width(RadioButton button)
+        {
+            button.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            return button.DesiredSize.Width;
+        }
+
+        static void IconOnly(RadioButton button)
+        {
+            button.ToolTip = button.Content;
+            button.Content = null;
+        }
+    }
+
+    private static bool IsTool(string tabId) => tabId.StartsWith(OrderedIds.ToolPrefix, StringComparison.Ordinal);
+
+    /// <summary>The tab of the open tool, if it has been pinned.</summary>
+    private string? PinnedToolTab => _views.ContainsKey(IslandTab.Tools) && Tools.CurrentTool is { } tool
+        && _tabButtons.ContainsKey(OrderedIds.ToolPrefix + tool) ? OrderedIds.ToolPrefix + tool : null;
+
+    private void ChooseTab(string id)
+    {
+        if (IsTool(id))
+        {
+            Tools.Open(id[OrderedIds.ToolPrefix.Length..], fromTab: true);
+            if (_tab != IslandTab.Tools) Show(IslandTab.Tools);
+            return;
+        }
+        var tab = ToolRegistry.Pages.First(p => p.TabId == id).Tab;
+        // A pinned tool belongs to its own tab, so the Tools tab goes back to the search page.
+        if (tab == IslandTab.Tools && PinnedToolTab is not null) Tools.ShowHome();
+        Show(tab);
+    }
+
+    /// <summary>Marks the tab for the page on screen, which may have no tab of its own.</summary>
+    private void SelectTab()
+    {
+        var current = _tab == IslandTab.Tools && PinnedToolTab is { } pinned ? pinned : ToolRegistry.Page(_tab).TabId;
+        _selectingTab = true;
+        foreach (var (id, button) in _tabButtons) button.IsChecked = id == current;
+        _selectingTab = false;
     }
 
     private void OnTick()
@@ -253,7 +336,8 @@ public partial class IslandWindow : Window
             item.Click += (_, _) => action();
             menu.Items.Add(item);
         }
-        Item("Tools", () => Expand(IslandTab.Tools), "Ctrl+Alt+K");
+        Item("Search tools", SearchTools, "Ctrl+Alt+K");
+        foreach (var page in ToolRegistry.PagesWithoutTabs(App.Host.Layout.Tabs)) Item(page.Name, () => Expand(page.Tab));
         Item("Settings", () => Expand(IslandTab.Settings));
         menu.Items.Add(new Separator());
         if (!_docked) Item("Return to the top", ReturnToTop);
@@ -268,7 +352,7 @@ public partial class IslandWindow : Window
         base.OnKeyDown(e);
         if (e.Handled || e.Key != Key.Escape || !IsExpanded) return;
         e.Handled = true;
-        if (Page.Content is ToolsView { InTool: true } tools) tools.ShowGrid(); else Collapse();
+        if (Page.Content is not ToolsView tools || !tools.StepBack()) Collapse();
     }
 
     private void OnDrag(object sender, DragEventArgs e)
@@ -312,6 +396,7 @@ public partial class IslandWindow : Window
         SystemEvents.UserPreferenceChanged -= OnPreferenceChanged;
         App.Host.Changed -= UpdateNow;
         App.Host.Tick -= OnTick;
+        App.Host.Layout.Changed -= BuildTabs;
         foreach (var key in _hotKeys) key.Dispose();
     }
 }

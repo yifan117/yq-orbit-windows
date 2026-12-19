@@ -9,6 +9,7 @@ using Orbit.Core.Settings;
 using Orbit.Core.Usage;
 using Orbit.Windows.Platform;
 using Orbit.Windows.Views;
+using Orbit.Windows.Views.Tools;
 
 namespace Orbit.Windows;
 
@@ -67,12 +68,31 @@ internal static class Snapshots
             var tools = (ToolsView)island.Page.Content;
             foreach (var text in new[] { "https://example.com/orbit", "Meeting notes\nSecond line", "0.1.0" }) host.Clipboard.Record(text, now);
             var index = 61;
-            foreach (var (name, _, _) in ToolsView.All)
+            foreach (var pinned in new[] { "Notes.exe", "Photo editor.lnk" }) File.WriteAllText(Path.Combine(folder, "data", pinned), "");
+            host.Launcher.Add(new[] { "Notes.exe", "Photo editor.lnk", "Old game.exe" }.Select(n => Path.Combine(folder, "data", n)));
+            host.Snippets.Set("sig", "Kind regards,\nSam Example");
+            host.Snippets.Set("addr", "1 Example Street, Adelaide SA 5000");
+            foreach (var (query, name) in new[] { ("a", "search"), ("timezone", "search-purpose"), ("nothing like this", "search-empty") })
             {
-                if (name == "App volume") continue; // Would show the apps really playing sound.
-                tools.Open(name);
-                await Save(island, folder, $"{index++}-{name.ToLowerInvariant().Replace(' ', '-')}");
+                tools.Query = query;
+                await Save(island, folder, "60-" + name);
             }
+            tools.Query = "";
+            foreach (var tool in ToolRegistry.All)
+            {
+                if (tool.Id == "app-volume") continue; // Would show the apps really playing sound.
+                tools.Open(tool.Id);
+                await Save(island, folder, $"{index++}-{tool.Id}");
+            }
+            tools.Edit();
+            await Save(island, folder, "69-edit");
+            host.Layout.Pin("tool:math-pad", "page:shelf");
+            tools.Open("math-pad");
+            await Save(island, folder, "69-pinned-tab");
+            foreach (var (tool, page) in new[] { ("compare-text", "music"), ("world-clocks", "focus"), ("text-cleanup", "awake"), ("app-volume", "usage") })
+                host.Layout.Pin("tool:" + tool, "page:" + page);
+            await Save(island, folder, "69-pinned-tabs-full");
+            host.Layout.ResetTabs();
             await Tab(IslandTab.Settings, "70-settings");
 
             host.Settings.Floating = true;

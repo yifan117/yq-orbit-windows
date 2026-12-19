@@ -1,5 +1,7 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using Orbit.Core.Tools;
 using Orbit.Core.Usage;
 
 namespace Orbit.Core.Settings;
@@ -32,8 +34,16 @@ public sealed class OrbitSettings
     public List<DateTimeOffset> FocusHistory { get; set; } = [];
     /// <summary>A timed Awake session to resume after restart. Indefinite sessions are not resumed.</summary>
     public DateTimeOffset? AwakeUntil { get; set; }
+    /// <summary>The order of the tab bar and of My tools. Null until the user edits them, so defaults can still improve.</summary>
+    public List<string>? Tabs { get; set; }
+    public List<string>? FavouriteTools { get; set; }
+    public List<string> LauncherApps { get; set; } = [];
+    public List<Snippet> Snippets { get; set; } = [];
 
     [JsonIgnore] public string? Path { get; private set; }
+
+    /// <summary>Set when part of the file couldn't be used, so the first save keeps a copy of it.</summary>
+    private bool _damaged;
 
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -51,24 +61,49 @@ public sealed class OrbitSettings
     public static OrbitSettings Load(string? path = null)
     {
         path ??= DefaultPath;
-        OrbitSettings settings;
+        OrbitSettings? settings = null;
+        var damaged = false;
         try
         {
-            settings = File.Exists(path)
-                ? JsonSerializer.Deserialize<OrbitSettings>(File.ReadAllText(path), Options) ?? new()
-                : new();
+            if (File.Exists(path)) settings = Parse(File.ReadAllText(path), out damaged);
         }
-        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is JsonException or ArgumentException or IOException or UnauthorizedAccessException)
         {
-            settings = new();
+            damaged = true;
         }
+        settings ??= new();
+        settings._damaged = damaged;
         settings.Path = path;
         settings.Normalise();
         return settings;
     }
 
+    /// <summary>One bad value shouldn't cost the user everything else, so this keeps each setting that still reads.</summary>
+    private static OrbitSettings? Parse(string json, out bool damaged)
+    {
+        damaged = false;
+        try { return JsonSerializer.Deserialize<OrbitSettings>(json, Options); }
+        catch (JsonException) { damaged = true; }
+        if (JsonNode.Parse(json) is not JsonObject all) return null;
+        foreach (var (name, value) in all.ToList())
+        {
+            try { new JsonObject { [name] = value?.DeepClone() }.Deserialize<OrbitSettings>(Options); }
+            catch (JsonException) { all.Remove(name); }
+        }
+        return all.Deserialize<OrbitSettings>(Options);
+    }
+
     public void Normalise()
     {
+        // A hand-edited file can hold null where a value belongs.
+        Highlight ??= "Peach";
+        WorldZones ??= "";
+        FocusHistory ??= [];
+        Shelf = (Shelf ?? []).Where(p => p is not null).ToList();
+        var (apps, snippets) = (LauncherApps ?? [], Snippets ?? []);
+        LauncherApps = [.. new LauncherList(apps).Items];
+        Snippets = [.. new SnippetList(snippets).Items];
+        _damaged |= LauncherApps.Count < apps.Count || Snippets.Count < snippets.Count;
         FocusMinutes = Math.Clamp(FocusMinutes, 1, Timers.IntervalTimer.MaxFocusMinutes);
         BreakMinutes = Math.Clamp(BreakMinutes, 1, Timers.IntervalTimer.MaxBreakMinutes);
         if (FocusHistory.Count > 1000) FocusHistory = FocusHistory.TakeLast(1000).ToList();
@@ -81,6 +116,8 @@ public sealed class OrbitSettings
     {
         var path = Path ?? DefaultPath;
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+        if (_damaged && File.Exists(path)) File.Copy(path, System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path)!, "settings.damaged.json"), overwrite: true);
+        _damaged = false;
         var temp = path + ".tmp";
         File.WriteAllText(temp, JsonSerializer.Serialize(this, Options));
         for (var attempt = 1; ; attempt++)

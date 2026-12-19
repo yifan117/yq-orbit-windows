@@ -17,11 +17,19 @@ To remove Orbit, turn off its startup setting if you use it, quit it and delete 
 - **Focus** runs focus and break timers, with presets and an optional automatic next timer.
 - **Awake** stops your PC going to sleep on its own, for a set time or until you stop it. Choosing Sleep or closing the lid still works as usual.
 - **AI usage** shows what is left of your ChatGPT and Claude allowances, and can estimate token costs from local logs.
-- **Tools** has clipboard history, app volume, world clocks, a math pad, text cleanup, dev tools and text comparison.
+- **Tools** has an app launcher, snippets, clipboard history, app volume, world clocks, a math pad, text cleanup, dev tools and text comparison. Search finds them by name or purpose, so *timezone* finds World clocks.
 
 Orbit starts as a notch at the top of the screen. Click it to open. Drag it away and it becomes a pill you can leave anywhere. Drag it back to the top centre, or choose **Return to the top** in its menu, to dock it again.
 
-Press **Ctrl+Alt+O** to open or close it from anywhere, or **Ctrl+Alt+K** for Tools. Orbit hides while a full-screen app is running.
+Press **Ctrl+Alt+O** to open or close it from anywhere, or **Ctrl+Alt+K** to search Tools. Orbit hides while a full-screen app is running.
+
+### Search, launcher and snippets
+
+Type in the search box and press **Enter** to open the first match. The **Down** arrow moves to the rest. **Esc** goes back a step, then closes Orbit and returns you to the app you were using.
+
+- **Launcher** holds up to 40 apps and shortcuts on this PC. Orbit opens exactly the file you picked and never runs what you type in search. Apps on network drives, scripts and documents can't be pinned.
+- **Snippets** keeps up to 100 pieces of text, each with a short name. Type the name in search and press **Enter** to copy the text, then paste it yourself. Orbit doesn't type for you or watch your keyboard.
+- **Edit tools and tabs** chooses what My tools shows, gives a tool its own tab and changes the order. All tools and search always include everything, and you can reset both lists.
 
 ## Privacy
 
@@ -31,7 +39,7 @@ Orbit has no account, analytics or server of its own. These features are off unt
 - **Allowance checks** run the Codex or Claude Code program already on your PC, which contacts its own provider. Orbit never reads your sign-in details.
 - **Local history** reads token counts from Codex and Claude Code logs on your PC. Nothing is uploaded.
 
-Settings are stored in `%APPDATA%\YQ Software Solutions\Orbit`.
+Settings are stored in `%APPDATA%\YQ Software Solutions\Orbit`, including your pinned apps and snippets. **Snippets are saved as plain text**, so don't keep passwords in them. If Orbit finds damaged settings, it keeps a copy there as `settings.damaged.json`.
 
 ## Code signing policy
 

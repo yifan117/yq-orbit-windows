@@ -38,10 +38,13 @@ public sealed class ClipboardWatcher : IDisposable
     }
 
     /// <summary>Copies text from Orbit's own history without recording it again as new.</summary>
-    public void Copy(string text)
+    /// <returns>False when another app kept the clipboard busy.</returns>
+    public bool Copy(string text)
     {
         _suppressNext = Enabled; // Nothing arrives to suppress while history is off.
-        if (!TrySet(text)) _suppressNext = false;
+        if (TrySet(text)) return true;
+        _suppressNext = false;
+        return false;
     }
 
     public static bool TrySet(string text)

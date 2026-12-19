@@ -80,6 +80,13 @@ internal static partial class NativeMethods
         return info.Work;
     }
 
+    [LibraryImport("user32.dll")]
+    public static partial IntPtr GetForegroundWindow();
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetForegroundWindow(IntPtr window);
+
     public static void MoveWindow(IntPtr window, int x, int y)
     {
         const uint noSize = 0x1, noZOrder = 0x4, noActivate = 0x10;

@@ -5,8 +5,10 @@ using Orbit.Core.Clipboard;
 using Orbit.Core.Settings;
 using Orbit.Core.Shelf;
 using Orbit.Core.Timers;
+using Orbit.Core.Tools;
 using Orbit.Core.Usage;
 using Orbit.Windows.Platform;
+using Orbit.Windows.Views.Tools;
 
 namespace Orbit.Windows;
 
@@ -26,6 +28,12 @@ public sealed class OrbitHost : IDisposable
         Shelf = new ShelfList();
         Shelf.Add(Settings.Shelf);
         Shelf.Changed += () => { Settings.Shelf = [.. Shelf.Items]; Save(); Changed?.Invoke(); };
+
+        Launcher = new LauncherList(Settings.LauncherApps);
+        Launcher.Changed += () => { Settings.LauncherApps = [.. Launcher.Items]; Save(); };
+        Snippets = new SnippetList(Settings.Snippets);
+        Snippets.Changed += () => { Settings.Snippets = [.. Snippets.Items]; Save(); };
+        Layout = new ToolLayout(Settings, Save);
 
         Clipboard = new ClipboardHistory();
         ClipboardWatcher = new ClipboardWatcher(Clipboard);
@@ -54,6 +62,9 @@ public sealed class OrbitHost : IDisposable
     public OrbitSettings Settings { get; }
     public IntervalTimer Timer { get; }
     public ShelfList Shelf { get; }
+    public LauncherList Launcher { get; }
+    public SnippetList Snippets { get; }
+    public ToolLayout Layout { get; }
     public ClipboardHistory Clipboard { get; }
     public ClipboardWatcher ClipboardWatcher { get; }
     public AwakeService Awake { get; }
