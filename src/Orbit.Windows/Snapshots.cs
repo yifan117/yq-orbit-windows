@@ -74,6 +74,14 @@ internal static class Snapshots
                 await Save(island, folder, $"{index++}-{name.ToLowerInvariant().Replace(' ', '-')}");
             }
             await Tab(IslandTab.Settings, "70-settings");
+
+            host.Settings.Floating = true;
+            (host.Settings.PillX, host.Settings.PillY) = (400, 200);
+            island.Close();
+            island = new IslandWindow();
+            island.Show();
+            await Save(island, folder, "80-pill-floating");
+            await Tab(IslandTab.Music, "81-music-floating");
             island.Close();
 
             async Task Tab(IslandTab tab, string name)

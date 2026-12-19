@@ -42,6 +42,50 @@ internal static partial class NativeMethods
     public static bool FullScreenAppRunning() =>
         SHQueryUserNotificationState(out var state) == 0 && state is 2 or 3 or 4;
 
+    [StructLayout(LayoutKind.Sequential)]
+    public readonly record struct Point(int X, int Y);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public Core.ScreenArea Monitor;
+        public Core.ScreenArea Work;
+        public uint Flags;
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetCursorPos(out Point point);
+
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr MonitorFromPoint(Point point, uint flags);
+
+    [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int width, int height, uint flags);
+
+    public static Point Cursor() => GetCursorPos(out var point) ? point : default;
+
+    /// <summary>The usable area of the display at a point, or the nearest one if that display is gone.</summary>
+    public static Core.ScreenArea AreaAt(Point point)
+    {
+        const uint nearest = 2;
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        GetMonitorInfo(MonitorFromPoint(point, nearest), ref info);
+        return info.Work;
+    }
+
+    public static void MoveWindow(IntPtr window, int x, int y)
+    {
+        const uint noSize = 0x1, noZOrder = 0x4, noActivate = 0x10;
+        SetWindowPos(window, IntPtr.Zero, x, y, 0, 0, noSize | noZOrder | noActivate);
+    }
+
     // Power requests show up by name in `powercfg /requests`, unlike SetThreadExecutionState.
     public const uint POWER_REQUEST_CONTEXT_VERSION = 0;
     public const uint POWER_REQUEST_CONTEXT_SIMPLE_STRING = 0x1;

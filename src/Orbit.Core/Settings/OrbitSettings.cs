@@ -13,6 +13,11 @@ public sealed class OrbitSettings
     public bool KeepDisplayOn { get; set; }
     public string Highlight { get; set; } = "Peach";
     public bool OpenOnHover { get; set; }
+    /// <summary>False while docked at the top centre as a notch.</summary>
+    public bool Floating { get; set; }
+    /// <summary>The pill's centre and top edge in physical pixels, which also says which display it's on.</summary>
+    public int? PillX { get; set; }
+    public int? PillY { get; set; }
     /// <summary>Off until the user asks Orbit to remember copies.</summary>
     public bool ClipboardHistory { get; set; }
     public bool LocalUsageHistory { get; set; }

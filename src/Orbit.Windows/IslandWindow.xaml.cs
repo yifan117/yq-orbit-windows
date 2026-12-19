@@ -17,7 +17,7 @@ using Orbit.Windows.Views;
 namespace Orbit.Windows;
 
 /// <summary>
-/// The island: a small pill at the top centre of the main display that opens into a tabbed panel.
+/// The island: a notch at the top centre of a display, or a pill floating anywhere, that opens into a tabbed panel.
 /// The window is only ever as large as what it shows, so it never blocks clicks elsewhere.
 /// </summary>
 public partial class IslandWindow : Window
@@ -42,6 +42,7 @@ public partial class IslandWindow : Window
     public IslandWindow()
     {
         InitializeComponent();
+        RestorePosition();
         PillMark.Content = Ui.Mark(18);
         MenuMark.Content = Ui.Mark(17);
         foreach (var (tab, glyph, label) in TabItems)
@@ -70,7 +71,7 @@ public partial class IslandWindow : Window
         _hoverClose.Tick += (_, _) =>
         {
             _hoverClose.Stop();
-            if (_openedByHover && !IsMouseOver && !_dragging) Collapse();
+            if (_openedByHover && !IsMouseOver && !_dragging && !_moving) Collapse();
         };
         MouseEnter += (_, _) => _hoverClose.Stop();
         MouseLeave += (_, _) => { if (_openedByHover) _hoverClose.Start(); };
@@ -81,6 +82,12 @@ public partial class IslandWindow : Window
         DragLeave += (_, _) => DropHint.Visibility = Visibility.Collapsed;
         Drop += OnDrop;
         SizeChanged += (_, _) => Place();
+        Loaded += (_, _) =>
+        {
+            // Windows creates the window at its usual minimum height, taller than the pill. Fit it again.
+            SizeToContent = SizeToContent.Manual;
+            SizeToContent = SizeToContent.WidthAndHeight;
+        };
         SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
         SystemEvents.UserPreferenceChanged += OnPreferenceChanged;
         App.Host.Changed += UpdateNow;
@@ -114,13 +121,6 @@ public partial class IslandWindow : Window
         Place();
     }
 
-    private void Place()
-    {
-        var area = SystemParameters.WorkArea;
-        Left = area.Left + (area.Width - ActualWidth) / 2;
-        Top = area.Top;
-    }
-
     private void OnDisplayChanged(object? sender, EventArgs e) => Dispatcher.InvokeAsync(Place);
 
     private void OnPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
@@ -140,6 +140,7 @@ public partial class IslandWindow : Window
     {
         var wasExpanded = IsExpanded;
         IsExpanded = true;
+        if (!wasExpanded) ChooseDirection();
         _openedByHover = false;
         Visibility = Visibility.Visible;
         Pill.Visibility = Visibility.Collapsed;
@@ -197,7 +198,7 @@ public partial class IslandWindow : Window
     private void OnTick()
     {
         // Step aside for full-screen video, games and presentations.
-        if (!IsExpanded)
+        if (!IsExpanded && !_moving)
         {
             var wanted = NativeMethods.FullScreenAppRunning() ? Visibility.Hidden : Visibility.Visible;
             if (Visibility != wanted) Visibility = wanted;
@@ -255,6 +256,7 @@ public partial class IslandWindow : Window
         Item("Tools", () => Expand(IslandTab.Tools), "Ctrl+Alt+K");
         Item("Settings", () => Expand(IslandTab.Settings));
         menu.Items.Add(new Separator());
+        if (!_docked) Item("Return to the top", ReturnToTop);
         Item("Orbit website", () => Shell.Open("https://getorbitmac.com/"));
         menu.Items.Add(new Separator());
         Item("Quit Orbit", () => ((App)Application.Current).Quit());

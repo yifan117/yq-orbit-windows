@@ -13,7 +13,9 @@ Music controls, a file shelf, Focus and break timers, Keep awake, AI usage and s
 - **AI usage** shows what is left of your ChatGPT and Claude allowances, and can estimate token costs from local logs.
 - **Tools** has clipboard history, app volume, world clocks, a math pad, text cleanup, dev tools and text comparison.
 
-Click the pill at the top of the screen to open Orbit. Press **Ctrl+Alt+O** to open or close it from anywhere, or **Ctrl+Alt+K** for Tools. The pill hides while a full-screen app is running.
+Orbit starts as a notch at the top of the screen. Click it to open. Drag it away and it becomes a pill you can leave anywhere. Drag it back to the top centre, or choose **Return to the top** in its menu, to dock it again.
+
+Press **Ctrl+Alt+O** to open or close it from anywhere, or **Ctrl+Alt+K** for Tools. Orbit hides while a full-screen app is running.
 
 ## Privacy
 
