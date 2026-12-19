@@ -2,7 +2,11 @@
 
 Music controls, a file shelf, Focus and break timers, Keep awake, AI usage and small text tools, in a panel at the top of your Windows desktop. It is the Windows edition of [Orbit for Mac](https://github.com/yifan117/yq-orbit).
 
-**0.1.0 Beta 1 is in development.** There is no signed download yet. To try it, build it from source.
+## Download
+
+**[Download Orbit 0.1.0 Beta 1](https://github.com/yifan117/yq-orbit-windows/releases/tag/v0.1.0-beta.1)** for Windows 10 version 2004 or later, on a 64-bit Intel or AMD PC. Unzip it and open `Orbit.exe`. You don't need to install .NET.
+
+This beta isn't code signed, so Windows may warn you before opening it. Only continue if you downloaded it from the link above. Orbit doesn't update itself yet, so check the [releases page](https://github.com/yifan117/yq-orbit-windows/releases) for newer versions.
 
 ## What it does
 
@@ -37,6 +41,8 @@ dotnet run --project src/Orbit.Windows
 ```
 
 `Orbit.Core` holds the logic and has no user interface code, so it can be tested on its own. `Orbit.Windows` holds the panel and everything that talks to Windows.
+
+Run `tools/package.ps1` to build the ZIP with .NET included. It is saved in `dist`.
 
 To draw every page with sample data, for reviewing a visual change, run a debug build with `--snapshots FOLDER`. Run `tools/make-icon.ps1` to redraw the app icon.
 
