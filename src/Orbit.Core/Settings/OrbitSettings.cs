@@ -76,7 +76,8 @@ public sealed class OrbitSettings
     }
 
     /// <summary>Writes atomically so a crash mid-save never leaves a truncated file.</summary>
-    public void Save()
+    /// <param name="wait">Waits this many milliseconds between attempts. Tests replace it.</param>
+    public void Save(Action<int>? wait = null)
     {
         var path = Path ?? DefaultPath;
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
@@ -86,7 +87,7 @@ public sealed class OrbitSettings
         {
             // Backup, sync and antivirus programs can hold the file for a moment.
             try { File.Move(temp, path, overwrite: true); return; }
-            catch (Exception e) when (attempt < 5 && e is IOException or UnauthorizedAccessException) { Thread.Sleep(20 * attempt); }
+            catch (Exception e) when (attempt < 5 && e is IOException or UnauthorizedAccessException) { (wait ?? Thread.Sleep)(20 * attempt); }
         }
     }
 }

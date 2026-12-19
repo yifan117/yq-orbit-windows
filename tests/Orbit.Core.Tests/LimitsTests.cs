@@ -64,16 +64,30 @@ public class LimitsTests
     }
 
     [Fact]
-    public async Task SavingWaitsOutABriefLockOnTheSettingsFile()
+    public void SavingWaitsOutABriefLockOnTheSettingsFile()
     {
         using var temp = new TempFolder();
         var path = temp.File("settings.json", "{}");
         var settings = OrbitSettings.Load(path);
         settings.FocusMinutes = 42;
-        var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        var release = Task.Run(async () => { await Task.Delay(40); held.Dispose(); });
-        settings.Save();
-        await release;
+        using var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var waits = 0;
+        settings.Save(_ => { if (++waits == 2) held.Dispose(); });
+        Assert.Equal(2, waits);
         Assert.Equal(42, OrbitSettings.Load(path).FocusMinutes);
+    }
+
+    [Fact]
+    public void SavingGivesUpOnALastingLockAndKeepsTheOldSettings()
+    {
+        using var temp = new TempFolder();
+        var path = temp.File("settings.json", "{}");
+        var settings = OrbitSettings.Load(path);
+        settings.FocusMinutes = 42;
+        var waits = 0;
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.ThrowsAny<Exception>(() => settings.Save(_ => waits++));
+        Assert.Equal(4, waits);
+        Assert.Equal(25, OrbitSettings.Load(path).FocusMinutes);
     }
 }
