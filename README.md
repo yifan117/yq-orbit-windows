@@ -8,6 +8,8 @@ Music controls, a file shelf, Focus and break timers, Keep awake, AI usage and s
 
 This beta isn't code signed, so Windows may warn you before opening it. Only continue if you downloaded it from the link above. Orbit doesn't update itself yet, so check the [releases page](https://github.com/yifan117/yq-orbit-windows/releases) for newer versions.
 
+To remove Orbit, turn off its startup setting if you use it, quit it and delete the folder you unzipped. To remove your settings too, delete `%APPDATA%\YQ Software Solutions\Orbit`.
+
 ## What it does
 
 - **Music** controls the app Windows lists as playing, such as Spotify or a browser. Skip and seek work when that app supports them.
@@ -30,6 +32,14 @@ Orbit has no account, analytics or server of its own. These features are off unt
 - **Local history** reads token counts from Codex and Claude Code logs on your PC. Nothing is uploaded.
 
 Settings are stored in `%APPDATA%\YQ Software Solutions\Orbit`.
+
+## Code signing policy
+
+**Current releases are not code signed.** We plan to apply to [SignPath Foundation](https://signpath.org/), which signs open-source software for free. It has not approved or reviewed Orbit. If Orbit is accepted, signed releases will use free code signing provided by [SignPath.io](https://signpath.io/), with a certificate by SignPath Foundation, and this section will say so.
+
+- **Committer, reviewer and approver:** [yifan117](https://github.com/yifan117). Changes from anyone else need their review, and they will approve each signing request.
+- **Builds:** signed releases will be built from this repository by [GitHub Actions](.github/workflows/package.yml).
+- **Privacy:** this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. See [Privacy](#privacy) for the features that involve other programs.
 
 ## Build from source
 
