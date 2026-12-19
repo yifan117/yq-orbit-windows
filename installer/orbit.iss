@@ -178,6 +178,7 @@ end;
 
 // Versions such as 0.1.0-beta.2, in Semantic Versioning order
 
+// Never assign the result to the variable being read. Pascal Script would use one variable for both.
 function TakePart(var Text: String; const Separator: String): String;
 var
   At: Integer;
@@ -205,8 +206,11 @@ var
   CoreA, CoreB, PartA, PartB: String;
   I: Integer;
 begin
-  A := TakePart(A, '+');
-  B := TakePart(B, '+');
+  // Build details after a plus sign don't count.
+  PartA := TakePart(A, '+');
+  PartB := TakePart(B, '+');
+  A := PartA;
+  B := PartB;
   CoreA := TakePart(A, '-');
   CoreB := TakePart(B, '-');
   Result := 0;

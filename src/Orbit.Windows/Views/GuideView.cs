@@ -3,6 +3,7 @@ using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 
 namespace Orbit.Windows.Views;
 
@@ -68,8 +69,12 @@ public sealed class GuideView : IslandView
             ((Ellipse)_dots.Children[i]).SetResourceReference(Shape.FillProperty, i == _step - 1 ? "Accent" : "CardHover");
         _back.Visibility = _step > 1 ? Visibility.Visible : Visibility.Hidden;
         _next.Content = _step < Steps ? "Next" : "Done";
-        _next.Focus();
-        UIElementAutomationPeer.CreatePeerForElement(_heading)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        // A page that has only just been added can't take the keyboard until it's laid out.
+        Dispatcher.InvokeAsync(() =>
+        {
+            _next.Focus();
+            UIElementAutomationPeer.CreatePeerForElement(_heading)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }, DispatcherPriority.Input);
     }
 
     private static StackPanel Place()

@@ -35,7 +35,7 @@ function Run-Quietly($file, [string[]]$options) {
     $process.ExitCode
 }
 function Remove-Orbit([string[]]$options) {
-    $null = Run-Quietly "$app\unins000.exe" ($quiet + $options)
+    $null = Run-Quietly "$app\unins000.exe" ($quiet + @($options | Where-Object { $_ }))
     Until 30000 { !(Test-Path $uninstall) -and !(Test-Path "$app\unins000.exe") }
 }
 function Running { @(Get-CimInstance Win32_Process -Filter "Name='Orbit.exe'") }
