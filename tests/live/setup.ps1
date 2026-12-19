@@ -187,6 +187,7 @@ Remove-Item $app -Recurse
 $null = Run-Quietly $Setup $quiet
 [IO.File]::WriteAllText("$data\my notes.txt", 'mine')
 Check 'uninstalls with settings' (Remove-Orbit '/REMOVESETTINGS')
+"left in the settings folder: $(@(Listing $data) -join ' | ')"
 Check "removing settings keeps a file Orbit didn't write" ((@(Listing $data) -join '|') -eq "$data\my notes.txt")
 Remove-Item (Split-Path $data) -Recurse
 Check 'the computer is as it was' (Same $before)
@@ -203,6 +204,7 @@ $process = Start-Process $Setup -PassThru; $null = $process.Handle
 Check 'the wizard opens' (Until 30000 { Find-Control (& $wizard) 'Next' })
 Shot $wizard 'setup-1-welcome'
 Check 'it says what it installs' ((Texts $wizard) -match 'administrator rights')
+Texts $wizard
 Press $wizard 'Next'
 $null = Until 5000 { (Texts $wizard) -match 'desktop shortcut' }
 Shot $wizard 'setup-2-extras'

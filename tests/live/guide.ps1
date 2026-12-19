@@ -34,7 +34,7 @@ function Only-Tabs { Until 4000 { (Tabs-Shown) -and !(Guide-Shown) } }
 function Pill-Shown { Until 4000 { Find-Control (& $win) 'Open Orbit' } }
 function Screen($name) { if ($Screens) { Start-Sleep -Milliseconds 400; Save-Screen (& $win) (Join-Path $Screens "$name.png") } }
 # Someone may be using this PC, so never type into another app. Orbit's global shortcuts work from anywhere.
-function Type($key) {
+function Type-Key($key) {
     if (!(Until 1500 { try { $A::FocusedElement.Current.ProcessId -eq $script:p.Id } catch { } })) { throw 'Another app has the keyboard, so the test stopped' }
     Send-Keys $key
 }
@@ -49,7 +49,7 @@ try {
     Check 'the guide replaces the tabs' (!(Tabs-Shown))
     Check 'Next has the keyboard' (Until 3000 { (Focused) -eq 'Next' })
     Screen 'guide-1'
-    Type $enter
+    Type-Key $enter
     Check 'Enter goes to step 2' (Step 2)
     Check 'shortcuts have full names' ((Find-Elements (& $win) 'Open or close Orbit: Ctrl+Alt+O') -and (Find-Elements (& $win) 'Open Tools: Ctrl+Alt+K'))
     Check 'the key pictures are not read out' (!(Find-Elements (& $win) 'Ctrl'))
@@ -66,11 +66,11 @@ try {
         $control = Find-Control (& $win) $name
         Check "off by default, with a description: $name" ($control -and !(Is-On $control) -and $control.Current.HelpText)
     }
-    $order = foreach ($i in 1..9) { Type $tab; Start-Sleep -Milliseconds 90; Focused }
+    $order = foreach ($i in 1..9) { Type-Key $tab; Start-Sleep -Milliseconds 90; Focused }
     "Tab order: $($order -join ' > ')"
     Check 'Tab reaches every choice and button' (!(@($choices) + 'Skip guide', 'Back' | Where-Object { $order -notcontains $_ }))
-    $null = Until 4000 { if ((Focused) -eq $choices[0]) { $true } else { Type $tab; Start-Sleep -Milliseconds 90; $false } }
-    Type $space
+    $null = Until 4000 { if ((Focused) -eq $choices[0]) { $true } else { Type-Key $tab; Start-Sleep -Milliseconds 90; $false } }
+    Type-Key $space
     Check 'Space turns on one choice and saves it' (Until 3000 { ($s = Saved) -and $s.ClipboardHistory })
     $s = Saved
     Check 'the other choices stay off' ($s -and !$s.CheckChatGPT -and !$s.CheckClaude -and !$s.LocalUsageHistory)
@@ -90,7 +90,7 @@ try {
     $null = Close-Orbit
 
     Open-Orbit 'escape'; $null = Step 1; $null = Until 3000 { (Focused) -eq 'Next' }
-    Type $esc
+    Type-Key $esc
     Check 'Esc skips the guide and closes Orbit' ((Pill-Shown) -and (Until 3000 { ($s = Saved) -and $s.ShowGuide -eq $false }))
     Press $win 'Open Orbit'; Check 'opening again shows the tabs' (Only-Tabs)
     $s = Saved
