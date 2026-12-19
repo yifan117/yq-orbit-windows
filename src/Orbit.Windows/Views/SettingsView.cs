@@ -1,0 +1,79 @@
+using System.Reflection;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using Orbit.Windows.Platform;
+
+namespace Orbit.Windows.Views;
+
+public sealed class SettingsView : IslandView
+{
+    private readonly IslandWindow _island;
+    private readonly StackPanel _colours = new() { Orientation = Orientation.Horizontal };
+    private readonly OrbitSwitch _startup;
+    private readonly OrbitSwitch _clipboard;
+    private readonly TextBlock _shortcuts = Ui.Text("", "Caption");
+
+    public SettingsView(IslandWindow island)
+    {
+        _island = island;
+        foreach (var (name, colour) in App.Highlights)
+        {
+            var dot = new Ellipse { Width = 20, Height = 20, Fill = new SolidColorBrush(colour) };
+            var button = new Button { Content = dot, Style = Ui.Style("Quiet"), ToolTip = name, DataContext = name, MinHeight = 30 };
+            AutomationProperties.SetName(button, name + " highlight");
+            button.Click += (_, _) =>
+            {
+                Host.Settings.Highlight = name;
+                App.ApplyHighlight(name);
+                Host.Save();
+                Refresh();
+            };
+            _colours.Children.Add(button);
+        }
+
+        var root = new StackPanel();
+        root.Children.Add(Ui.Row(Ui.Text("Highlight colour"), _colours));
+        root.Children.Add(Switch("Open Orbit on hover", Host.Settings.OpenOnHover, on => Host.Settings.OpenOnHover = on));
+        root.Children.Add(_startup = Switch("Open Orbit when I sign in to Windows", StartupRegistration.IsEnabled(), StartupRegistration.Set));
+        root.Children.Add(_clipboard = Switch("Remember copied text", Host.Settings.ClipboardHistory, Host.SetClipboardHistory));
+        root.Children.Add(Switch("24-hour world clocks", Host.Settings.TwentyFourHour, on => Host.Settings.TwentyFourHour = on));
+        _shortcuts.Margin = new Thickness(0, 8, 0, 8);
+        root.Children.Add(_shortcuts);
+
+        var version = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0];
+        root.Children.Add(Ui.Row(Ui.Text($"Orbit for Windows {version}", "Caption"),
+            Ui.Button("Website", () => Shell.Open("https://getorbitmac.com/"), "Link"),
+            Ui.Button("Quit Orbit", () => ((App)Application.Current).Quit(), "Link")));
+        Content = root;
+    }
+
+    private static OrbitSwitch Switch(string label, bool on, Action<bool> change)
+    {
+        var box = new OrbitSwitch(label, value => { change(value); Host.Save(); });
+        box.Show(on);
+        return box;
+    }
+
+    public override void Shown()
+    {
+        _startup.Show(StartupRegistration.IsEnabled()); // Can change in Task Manager or Windows Settings.
+        _clipboard.Show(Host.Settings.ClipboardHistory);
+        _shortcuts.Text = _island.ShortcutsAvailable
+            ? "Ctrl+Alt+O opens or closes Orbit. Ctrl+Alt+K opens Tools."
+            : "Another app is using Ctrl+Alt+O or Ctrl+Alt+K, so that shortcut won’t open Orbit.";
+        Refresh();
+    }
+
+    public override void Refresh()
+    {
+        foreach (Button button in _colours.Children)
+        {
+            var dot = (Ellipse)button.Content;
+            dot.Stroke = (string)button.DataContext == Host.Settings.Highlight ? Brushes.White : null;
+            dot.StrokeThickness = 2;
+        }
+    }
+}
