@@ -41,7 +41,11 @@ public partial class IslandWindow : Window
     public IslandWindow()
     {
         InitializeComponent();
-        _frontChanged = (_, _, window, _, _, _, _) => _lastApp = window;
+        _frontChanged = (_, _, window, _, _, _, _) =>
+        {
+            // Windows brings helper windows forward for a moment while focus moves. By now they've gone.
+            if (window == NativeMethods.GetForegroundWindow()) RememberApp(window);
+        };
         RestorePosition();
         PillMark.Content = Ui.Mark(18);
         MenuMark.Content = Ui.Mark(17);
@@ -94,8 +98,8 @@ public partial class IslandWindow : Window
         style = (style | (long)NativeMethods.WS_EX_TOOLWINDOW) & ~(long)NativeMethods.WS_EX_APPWINDOW;
         NativeMethods.SetWindowLongPtr(source.Handle, NativeMethods.GWL_EXSTYLE, new IntPtr(style));
 
-        // Clicks, hover and shortcuts all open Orbit, so Windows says which other app was in front last.
-        _lastApp = NativeMethods.GetForegroundWindow();
+        // When a click opens Orbit, the app before it is no longer in front, so keep track as the user moves around.
+        RememberApp(NativeMethods.GetForegroundWindow());
         _frontHook = NativeMethods.WatchForeground(_frontChanged);
         App.Host.ClipboardWatcher.Attach(source);
         App.Host.ClipboardWatcher.SetEnabled(App.Host.Settings.ClipboardHistory);
@@ -153,7 +157,15 @@ public partial class IslandWindow : Window
         var target = tab ?? _tab;
         if (!wasExpanded || target != _tab) Show(target);
         if (!wasExpanded) Animate();
-        if (activate) Activate();
+        if (!activate) return;
+        RememberApp(NativeMethods.GetForegroundWindow());
+        Activate();
+    }
+
+    /// <summary>Notes the app to go back to. Orbit itself and parts of Windows such as the taskbar don't count.</summary>
+    private void RememberApp(IntPtr window)
+    {
+        if (window != IntPtr.Zero && window != new WindowInteropHelper(this).Handle && !NativeMethods.IsShellSurface(window)) _lastApp = window;
     }
 
     /// <param name="returnFocus">Give the keyboard back to the app the user was in, so they can keep typing or paste.</param>

@@ -87,6 +87,23 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool SetForegroundWindow(IntPtr window);
 
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr GetShellWindow();
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(IntPtr window, out uint process);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowTextLengthW")]
+    private static partial int GetWindowTextLength(IntPtr window);
+
+    /// <summary>True for the taskbar and other untitled windows of Windows' own shell. Folder windows have a title.</summary>
+    public static bool IsShellSurface(IntPtr window)
+    {
+        GetWindowThreadProcessId(window, out var process);
+        GetWindowThreadProcessId(GetShellWindow(), out var shell);
+        return process == shell && GetWindowTextLength(window) == 0;
+    }
+
     public delegate void WinEventProc(IntPtr hook, uint kind, IntPtr window, int item, int child, uint thread, uint time);
 
     [DllImport("user32.dll")]
