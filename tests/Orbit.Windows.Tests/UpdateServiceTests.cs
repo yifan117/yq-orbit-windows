@@ -269,6 +269,30 @@ public sealed class UpdateServiceTests : IDisposable
     });
 
     [Fact]
+    public void AnAutomaticDownloadThatCannotBeSavedIsTriedTheNextDay() => OnDispatcher(async () =>
+    {
+        int Attempts() => _server.Requests.Count(r => r.Contains($"Host: {UpdateServer.AssetHost}") && r.Contains(UpdateManifest.FileName + "?"));
+        File.WriteAllText(Downloads, ""); // A file where the folder should be.
+        var updates = Service(automatic: true);
+        for (var i = 0; i < 23; i++) await HourLaterAsync(updates);
+        Assert.Equal((1, 0, false), (Attempts(), Fetches, updates.WillInstallOnQuit));
+        File.Delete(Downloads);
+        for (var i = 0; i < 3; i++) await HourLaterAsync(updates);
+        Assert.Equal((2, 1, true), (Attempts(), Fetches, updates.WillInstallOnQuit));
+        updates.SessionEnding();
+        Quit(updates);
+
+        File.Delete(Path.Combine(_folder.Path, "updates.json"));
+        Directory.Delete(Downloads);
+        File.WriteAllText(Downloads, "");
+        updates = Service();
+        await updates.CheckNowAsync();
+        await updates.DownloadAsync();
+        Assert.Contains("couldn’t save", updates.Problem); // Someone who asks is told why.
+        Quit(updates);
+    });
+
+    [Fact]
     public void DailyChecksAreOffUntilChosen() => OnDispatcher(async () =>
     {
         var updates = Service();

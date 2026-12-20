@@ -8,7 +8,11 @@ Music controls, a file shelf, Focus and break timers, Keep awake, AI usage and s
 
 This beta isn't code signed, so Windows may warn you before opening it. Only continue if you downloaded it from the link above. Beta 1 can't check for updates, so look at the [releases page](https://github.com/yifan117/yq-orbit-windows/releases) for newer versions. Later versions can check from Settings.
 
-To remove Orbit, turn off its startup setting if you use it, quit it and delete the folder you unzipped. To remove your settings too, delete `%APPDATA%\YQ Software Solutions\Orbit`.
+From 0.1.0 Beta 2, releases also include a setup program, `orbit-windows-setup.exe`. It installs Orbit for your Windows account without admin rights, in `%LOCALAPPDATA%\Programs\Orbit`, and adds it to the Start menu. A desktop shortcut and opening at sign-in are optional. Run a newer one to update. It asks Orbit to close first and keeps your settings. To remove Orbit, go to **Installed apps** in Windows Settings, where you can also choose to delete your settings. The setup program isn't code signed either.
+
+![The four steps of Orbit's setup program, with both extras turned off](docs/setup.png)
+
+To remove a copy from the ZIP, turn off its startup setting if you use it, quit it and delete the folder you unzipped. To remove your settings too, delete `%APPDATA%\YQ Software Solutions\Orbit`.
 
 ## What it does
 
@@ -30,6 +34,10 @@ Type in the search box and press **Enter** to open the first match. The **Down**
 - **Launcher** holds up to 40 apps and shortcuts on this PC. Orbit opens exactly the file you picked and never runs what you type in search. It follows links and shortcuts first, and refuses any that lead to another computer, a script or a document. Shortcuts to websites, Store apps and links such as `steam:` work. A shortcut can still pass its own options to the app it opens.
 - **Snippets** keeps up to 100 pieces of text, each with a short name. Type the name in search and press **Enter** to copy the text, then paste it yourself. Orbit doesn't type for you or watch your keyboard.
 - **Edit tools and tabs** chooses what My tools shows, gives a tool its own tab and changes the order. All tools and search always include everything, and you can reset both lists.
+
+The first time you open Orbit, a short guide shows where it lives, its shortcuts and the private features you can turn on. You can skip it, or see it again with **Show guide** in Settings.
+
+![Orbit's three-step guide, with every private feature turned off](docs/first-run-guide.png)
 
 ## Updates
 
@@ -67,7 +75,7 @@ dotnet run --project src/Orbit.Windows
 
 `Orbit.Core` holds the logic and has no user interface code, so it can be tested on its own. `Orbit.Windows` holds the panel and everything that talks to Windows.
 
-Run `tools/package.ps1` to build the ZIP with .NET included. It is saved in `dist`.
+Run `tools/package.ps1` to build the ZIP with .NET included. It is saved in `dist`. To build the setup program from the same files, run `installer/get-inno.ps1`, which unpacks a pinned copy of [Inno Setup](https://jrsoftware.org/isinfo.php) in `dist`, then `installer/build.ps1`. The [Package workflow](.github/workflows/package.yml) also installs, updates, repairs and removes Orbit on a clean computer, and goes through the first-run guide.
 
 To draw every page with sample data, for reviewing a visual change, run a debug build with `--snapshots FOLDER`. Run `tools/make-icon.ps1` to redraw the app icon.
 

@@ -52,6 +52,7 @@ public sealed class SettingsView : IslandView
 
         var version = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0];
         root.Children.Add(Ui.Row(Ui.Text($"Orbit for Windows {version}", "Caption"),
+            Ui.Button("Show guide", island.StartGuide, "Link"),
             Ui.Button("Website", () => Shell.Open("https://getorbitmac.com/"), "Link"),
             Ui.Button("Quit Orbit", () => ((App)Application.Current).Quit(), "Link")));
         Content = root;

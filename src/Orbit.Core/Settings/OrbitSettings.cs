@@ -43,6 +43,9 @@ public sealed class OrbitSettings
     public List<string> LauncherApps { get; set; } = [];
     public List<Snippet> Snippets { get; set; } = [];
 
+    /// <summary>The first-run guide hasn't been finished or skipped. Settings saved by an earlier version leave this off.</summary>
+    public bool ShowGuide { get; set; }
+
     [JsonIgnore] public string? Path { get; private set; }
 
     /// <summary>Set when part of the file couldn't be used, so the first save keeps a copy of it.</summary>
@@ -79,7 +82,11 @@ public sealed class OrbitSettings
             try
             {
                 var file = new FileInfo(path);
-                if (!file.Exists) break;
+                if (!file.Exists)
+                {
+                    settings = new() { ShowGuide = true }; // Only someone new has no file at all.
+                    break;
+                }
                 if (file.Length > MaxBytes) damaged = true;
                 else settings = Parse(File.ReadAllText(path), out damaged);
                 break;

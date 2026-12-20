@@ -9,6 +9,9 @@ namespace Orbit.Core.Updates;
 /// <summary>An update was refused. The message is safe to show.</summary>
 public sealed class UpdateException(string message, Exception? inner = null) : Exception(message, inner);
 
+/// <summary>This PC couldn't keep the download, such as when the drive is full. The message is shown to the user.</summary>
+public sealed class UpdateNotSavedException(string message, Exception? inner = null) : Exception(message, inner);
+
 /// <summary>
 /// Describes one installer. It is published beside a detached ECDSA P-256 signature made with the owner's private key,
 /// so a hash from the same page as the file is never mistaken for proof of who made it.
