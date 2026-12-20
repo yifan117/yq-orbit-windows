@@ -14,6 +14,9 @@ public partial class App : Application
     private WinForms.NotifyIcon? _tray;
     private IslandWindow? _island;
 
+    /// <summary>Setup or uninstall asked Orbit to quit, so it mustn't start another setup on its way out.</summary>
+    public bool QuittingForSetup { get; private set; }
+
     public static OrbitHost Host { get; internal set; } = null!;
 
     public static readonly IReadOnlyDictionary<string, Color> Highlights = new Dictionary<string, Color>
@@ -62,7 +65,7 @@ public partial class App : Application
         if (!background) _island.Expand(Host.Settings.ShowGuide ? null : IslandTab.Music);
 
         ThreadPool.RegisterWaitForSingleObject(_wake, (_, _) => Dispatcher.InvokeAsync(() => _island?.Expand(null)), null, -1, false);
-        ThreadPool.RegisterWaitForSingleObject(_quit, (_, _) => Dispatcher.InvokeAsync(Quit), null, -1, true);
+        ThreadPool.RegisterWaitForSingleObject(_quit, (_, _) => Dispatcher.InvokeAsync(() => { QuittingForSetup = true; Quit(); }), null, -1, true);
         DispatcherUnhandledException += (_, args) =>
         {
             // Keep the island running; a failed refresh shouldn't take the app down.

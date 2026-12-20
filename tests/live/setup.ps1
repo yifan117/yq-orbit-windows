@@ -164,6 +164,47 @@ $null = Until 10000 { try { [IO.File]::Open($exe, 'Open', 'ReadWrite', 'ReadWrit
 Check 'waits for an Orbit that is still quitting' ((Run-Quietly $Setup $quiet) -eq 0 -and (Version $exe) -eq $newVersion -and $script:Seconds -gt 3)
 Check 'and does not bring it back' (!(Until 2000 { Running }))
 
+
+'--- Two at once'
+$turn = "$OrbitName.Setup"
+function Turn-Taken { $mutex = $null; if ([Threading.Mutex]::TryOpenExisting($turn, [ref]$mutex)) { $mutex.Dispose(); $true } else { $false } }
+# Takes setup's turn until the returned program is stopped.
+function Take-Turn {
+    $holder = Start-Process powershell "-NoProfile -Command `$m = New-Object Threading.Mutex(`$true, '$turn'); Start-Sleep 120" -PassThru -WindowStyle Hidden
+    if (!(Until 20000 { Turn-Taken })) { throw 'The turn was not taken' }
+    $holder
+}
+$first = Start-Process $Setup $quiet -PassThru; $null = $first.Handle
+Check 'setup takes a turn' (Until 30000 { Turn-Taken })
+$removed = Remove-Orbit
+$null = $first.WaitForExit(60000)
+Check "uninstalling during an update removes everything (update exit $($first.ExitCode))" ($removed -and !(Test-Path $app) -and !(Test-Path $menu) -and !(Test-Path $marker))
+$null = Run-Quietly $Setup $quiet
+$holder = Take-Turn
+$update = Start-Process $Setup ($quiet + '/RELAUNCH') -PassThru; $null = $update.Handle
+Start-Sleep 6
+Check 'an update waits for its turn' (!$update.HasExited)
+Rename-Item $uninstall "${OrbitName}_test"
+Stop-Process -Id $holder.Id
+$null = $update.WaitForExit(60000)
+Rename-Item (Join-Path (Split-Path $uninstall) "${OrbitName}_test") (Split-Path $uninstall -Leaf)
+Check "an update does not bring back an Orbit removed while it waited (exit $($update.ExitCode))" ($update.ExitCode -eq 7)
+$null = Until 5000 { Running }; if (Running) { Stop-Orbit }
+$holder = Take-Turn
+$code = Run-Quietly $Setup ($quiet + '/RELAUNCH')
+Check "an update that never gets a turn changes nothing (exit $code, $script:Seconds s)" ($code -eq 7 -and !(Until 2000 { Running }))
+Stop-Process -Id $holder.Id; $null = Until 5000 { !(Turn-Taken) }
+Check 'and works afterwards' ((Run-Quietly $Setup $quiet) -eq 0 -and (Version $exe) -eq $newVersion)
+if (!(Test-Path $run)) { $null = New-Item $run }
+Set-ItemProperty $run Orbit $startup
+$busy = Start-Process powershell "-NoProfile -Command `$f = [IO.File]::Open('$exe', 'Open', 'Read', 'Read'); Start-Sleep 60" -PassThru -WindowStyle Hidden
+$null = Until 10000 { try { [IO.File]::Open($exe, 'Open', 'ReadWrite', 'ReadWrite').Dispose(); $false } catch { $true } }
+$code = Run-Quietly "$app\unins000.exe" ($quiet + '/REMOVESETTINGS')
+$null = Until 10000 { !(Get-CimInstance Win32_Process -Filter "CommandLine LIKE '%SECONDPHASE%' AND Name <> 'powershell.exe'") }
+Check "uninstalling gives up if Orbit stays open (exit $code)" ($code -ne 0)
+Check 'and removes nothing' ((Version $exe) -eq $newVersion -and (Test-Path $uninstall) -and (Test-Path $menu) -and (Value $run 'Orbit') -eq $startup -and (Test-Path $settings))
+Stop-Process -Id $busy.Id; Remove-ItemProperty $run Orbit
+
 '--- Another copy of Orbit'
 if (!(Test-Path $run)) { $null = New-Item $run }
 Set-ItemProperty $run Orbit $foreign
@@ -204,6 +245,19 @@ Check 'uninstalls with settings' (Remove-Orbit '/REMOVESETTINGS')
 Check "removing settings keeps a file Orbit didn't write" ((@(Listing $data) -join '|') -eq "$data\my notes.txt")
 Check 'downloaded updates are removed, and nothing else beside them' ((@(Listing $updates) -join '|') -eq "$updates\mine|$updates\mine\orbit-windows-setup.exe")
 Remove-Item (Split-Path $data), "$local\YQ Software Solutions" -Recurse
+# Someone moved Orbit's folders to another place and left links behind.
+$null = Run-Quietly $Setup $quiet
+$moved = Join-Path $env:TEMP 'orbit-moved'
+$download = "local\Orbit\Updates\$([guid]::NewGuid().ToString('N'))"
+$null = New-Item -ItemType Directory -Force "$moved\$download", "$moved\roaming", (Split-Path $data)
+foreach ($file in "$download\orbit-windows-setup.exe", 'roaming\settings.json', 'roaming\my notes.txt') { [IO.File]::WriteAllText("$moved\$file", 'mine') }
+$null = New-Item -ItemType Junction "$local\YQ Software Solutions" -Target "$moved\local"
+$null = New-Item -ItemType Junction $data -Target "$moved\roaming"
+Check 'uninstalls with linked folders' (Remove-Orbit '/REMOVESETTINGS')
+Check 'both links are kept' ((Get-Item "$local\YQ Software Solutions").LinkType -eq 'Junction' -and (Get-Item $data).LinkType -eq 'Junction')
+Check 'nothing is deleted through the downloads link, or beside the settings' ((Test-Path "$moved\$download\orbit-windows-setup.exe") -and (Test-Path "$moved\roaming\my notes.txt"))
+[IO.Directory]::Delete("$local\YQ Software Solutions"); [IO.Directory]::Delete($data)
+Remove-Item (Split-Path $data), $moved -Recurse
 Check 'the computer is as it was' (Same $before)
 
 '--- A standard user with an awkward name'

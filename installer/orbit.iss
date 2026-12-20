@@ -101,17 +101,54 @@ const
   // Both names are in App.xaml.cs.
   OrbitMutex = '{#AppId}';
   OrbitQuitEvent = '{#AppId}.Quit';
+  SetupMutex = '{#AppId}.Setup';
   EventModifyState = 2;
+  WaitTimedOut = $102;
   ReparsePoint = $400;
 
 var
   InstalledVersion: String;
   OrbitPath: String;
   ClosedOrbit, Installed, RemoveSettings: Boolean;
+  SetupHandle: THandle;
 
 function OpenEvent(Access: LongWord; Inherit: BOOL; Name: String): THandle; external 'OpenEventW@kernel32.dll stdcall';
 function SetEvent(Event: THandle): BOOL; external 'SetEvent@kernel32.dll stdcall';
 function CloseHandle(Handle: THandle): BOOL; external 'CloseHandle@kernel32.dll stdcall';
+
+function CreateNamedMutex(Attributes: LongWord; Owned: BOOL; Name: String): THandle; external 'CreateMutexW@kernel32.dll stdcall';
+function WaitForObject(Handle: THandle; Milliseconds: LongWord): LongWord; external 'WaitForSingleObject@kernel32.dll stdcall';
+function ReleaseNamedMutex(Handle: THandle): BOOL; external 'ReleaseMutex@kernel32.dll stdcall';
+function GetAttributes(Name: String): LongWord; external 'GetFileAttributesW@kernel32.dll stdcall';
+
+// One setup or uninstall at a time. Windows frees this if the program holding it ends.
+
+function TakeTurn(Silent: Boolean): Boolean;
+var
+  Handle: THandle;
+  Patience: LongWord;
+begin
+  Result := SetupHandle <> 0;
+  if Result then exit;
+  if Silent then Patience := 60000 else Patience := 3000;
+  Handle := CreateNamedMutex(0, False, SetupMutex);
+  if Handle = 0 then exit;
+  Result := WaitForObject(Handle, Patience) < WaitTimedOut;
+  while not Result do begin
+    if SuppressibleMsgBox('Orbit is already being installed, updated or removed.' + #13#10#13#10 +
+      'Wait for that to finish, then click Retry.', mbError, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY then break;
+    Result := WaitForObject(Handle, Patience) < WaitTimedOut;
+  end;
+  if Result then SetupHandle := Handle else CloseHandle(Handle);
+end;
+
+procedure EndTurn;
+begin
+  if SetupHandle = 0 then exit;
+  ReleaseNamedMutex(SetupHandle);
+  CloseHandle(SetupHandle);
+  SetupHandle := 0;
+end;
 
 // Closing Orbit
 
@@ -261,21 +298,49 @@ begin
     if CompareText(ParamStr(I), '/RELAUNCH') = 0 then Result := True;
 end;
 
-function InitializeSetup: Boolean;
+function ReadInstalledVersion: String;
+begin
+  if not RegQueryStringValue(HKCU, UninstallKey, 'DisplayVersion', Result) then Result := '';
+end;
+
+function AllowsThisVersion: Boolean;
 begin
   Result := True;
-  if RegQueryStringValue(HKCU, 'Software\YQ Software Solutions\Orbit', 'InstallDir', OrbitPath) then OrbitPath := OrbitPath + '\Orbit.exe';
-  if not RegQueryStringValue(HKCU, UninstallKey, 'DisplayVersion', InstalledVersion) then InstalledVersion := '';
   if (InstalledVersion <> '') and (CompareVersions(InstalledVersion, '{#AppVersion}') > 0) then
     Result := SuppressibleMsgBox('Orbit ' + InstalledVersion + ' is already installed, and it''s newer than this one.' + #13#10#13#10 +
       'Replace it with the older Orbit {#AppVersion}?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES;
+end;
+
+function InitializeSetup: Boolean;
+begin
+  if RegQueryStringValue(HKCU, 'Software\YQ Software Solutions\Orbit', 'InstallDir', OrbitPath) then OrbitPath := OrbitPath + '\Orbit.exe';
+  InstalledVersion := ReadInstalledVersion;
+  Result := AllowsThisVersion;
+end;
+
+// Another setup or uninstall may have finished since this one started.
+function RecheckVersion: String;
+var
+  Before: String;
+begin
+  Result := '';
+  Before := InstalledVersion;
+  InstalledVersion := ReadInstalledVersion;
+  if InstalledVersion = Before then exit;
+  if WizardSilent and (InstalledVersion = '') then Result := 'Orbit was removed, so it was not updated.'
+  else if not AllowsThisVersion then Result := 'A newer Orbit is installed, so nothing was changed.';
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   WasOpen: Boolean;
 begin
-  Result := '';
+  if not TakeTurn(WizardSilent) then begin
+    Result := 'Orbit is already being installed, updated or removed, so nothing was changed.';
+    exit;
+  end;
+  Result := RecheckVersion;
+  if Result <> '' then exit;
   OrbitPath := ExpandConstant('{app}\Orbit.exe');
   // Not IsOrbitOpen. An Orbit the person has just quit can still be closing, and shouldn't come back.
   WasOpen := CheckForMutexes(OrbitMutex);
@@ -285,7 +350,10 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  if CurStep = ssPostInstall then Installed := True;
+  if CurStep <> ssPostInstall then exit;
+  Installed := True;
+  // Don't hold up an uninstall while the last page is open.
+  if not WizardSilent then EndTurn;
 end;
 
 // If installing failed after Orbit was closed for it, open the copy that's still there.
@@ -293,7 +361,8 @@ procedure DeinitializeSetup;
 var
   Code: Integer;
 begin
-  if not Installed and ShouldReopen and FileExists(OrbitPath) and not CheckForMutexes(OrbitMutex) then
+  // Without a turn, another setup may be replacing that copy right now.
+  if not Installed and ShouldReopen and (SetupHandle <> 0) and FileExists(OrbitPath) and not CheckForMutexes(OrbitMutex) then
     ExecAsOriginalUser(OrbitPath, '--background', '', SW_SHOWNORMAL, ewNoWait, Code);
 end;
 
@@ -317,6 +386,20 @@ begin
     mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES;
 end;
 
+// Someone can move a folder elsewhere and leave a link. Windows would remove the link even if the real folder isn't empty.
+function IsLink(const Name: String): Boolean;
+var
+  Attributes: LongWord;
+begin
+  Attributes := GetAttributes(Name);
+  Result := (Attributes <> $FFFFFFFF) and (Attributes and ReparsePoint <> 0);
+end;
+
+procedure RemoveEmptyFolder(const Name: String);
+begin
+  if not IsLink(Name) then RemoveDir(Name);
+end;
+
 // Only files Orbit writes. Each folder goes only if nothing else is in it.
 procedure DeleteSettings;
 begin
@@ -326,8 +409,8 @@ begin
   DeleteFile(SettingsFolder + '\updates.json');
   DeleteFile(SettingsFolder + '\updates.json.tmp');
   DeleteFile(SettingsFolder + '\errors.log');
-  RemoveDir(SettingsFolder);
-  RemoveDir(ExtractFileDir(SettingsFolder));
+  RemoveEmptyFolder(SettingsFolder);
+  RemoveEmptyFolder(ExtractFileDir(SettingsFolder));
 end;
 
 function IsDownloadFolder(const Find: TFindRec): Boolean;
@@ -347,6 +430,8 @@ var
 begin
   Orbit := ExpandConstant('{localappdata}\YQ Software Solutions\Orbit');
   Updates := Orbit + '\Updates';
+  // Orbit doesn't download through a link, so nothing beyond one is its own.
+  if IsLink(Updates) or IsLink(Orbit) or IsLink(ExtractFileDir(Orbit)) then exit;
   if FindFirst(Updates + '\*', Find) then
     try
       repeat
@@ -358,9 +443,9 @@ begin
     finally
       FindClose(Find);
     end;
-  RemoveDir(Updates);
-  RemoveDir(Orbit);
-  RemoveDir(ExtractFileDir(Orbit));
+  RemoveEmptyFolder(Updates);
+  RemoveEmptyFolder(Orbit);
+  RemoveEmptyFolder(ExtractFileDir(Orbit));
 end;
 
 // Another copy of Orbit can own the startup entry, so remove it only if it opens this one.
@@ -376,7 +461,7 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then begin
     OrbitPath := ExpandConstant('{app}\Orbit.exe');
-    if not CloseOrbitOrAsk(False) then Abort;
+    if not TakeTurn(UninstallSilent) or not CloseOrbitOrAsk(False) then Abort;
     // After closing, because Orbit first saves a new user's settings when it quits.
     ChooseSettings;
     RemoveStartup;
