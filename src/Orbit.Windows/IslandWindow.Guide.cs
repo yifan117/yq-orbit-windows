@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Threading;
 using Orbit.Windows.Views;
 
 namespace Orbit.Windows;
@@ -31,7 +32,8 @@ public partial class IslandWindow
     {
         EndGuide();
         Expand(null);
-        _tabButtons[_tab].Focus();
+        // The tabs can't take the keyboard until they're laid out again.
+        Dispatcher.InvokeAsync(() => _tabButtons[_tab].Focus(), DispatcherPriority.Input);
     }
 
     private void SkipGuide()

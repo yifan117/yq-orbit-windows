@@ -164,6 +164,7 @@ Check 'waits for an Orbit that is still quitting' ((Run-Quietly $Setup $quiet) -
 Check 'and does not bring it back' (!(Until 2000 { Running }))
 
 '--- Another copy of Orbit'
+if (!(Test-Path $run)) { $null = New-Item $run }
 Set-ItemProperty $run Orbit $foreign
 $copy = Start-Orbit (Join-Path $Portable 'Orbit.exe')
 Check 'uninstalling leaves a running portable copy open' ((Remove-Orbit) -and !$copy.HasExited)
