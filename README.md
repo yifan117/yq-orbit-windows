@@ -21,7 +21,7 @@ To remove a copy from the ZIP, turn off its startup setting if you use it, quit 
 - **Focus** runs focus and break timers, with presets and an optional automatic next timer.
 - **Awake** stops your PC going to sleep on its own, for a set time or until you stop it. Choosing Sleep or closing the lid still works as usual.
 - **AI usage** shows what is left of your ChatGPT and Claude allowances, and can estimate token costs from local logs.
-- **Tools** has an app launcher, snippets, clipboard history, app volume, world clocks, a math pad, text cleanup, dev tools and text comparison. Search finds them by name or purpose, so *timezone* finds World clocks.
+- **Tools** has an app launcher, quick notes, a prompter, a stopwatch, snippets, clipboard history, app volume, world clocks, a math pad, text cleanup, dev tools and text comparison. Search finds them by name or purpose, so *timezone* finds World clocks.
 
 Orbit starts as a notch at the top of the screen. Click it to open. Drag it away and it becomes a pill you can leave anywhere. Drag it back to the top centre, or choose **Return to the top** in its menu, to dock it again.
 
@@ -36,6 +36,14 @@ Type in the search box and press **Enter** to open the first match. The **Down**
 - **Edit tools and tabs** chooses what My tools shows, gives a tool its own tab and changes the order. All tools and search always include everything, and you can reset both lists.
 
 ![Finding World clocks by typing timezone, the launcher, and editing tabs](docs/quick-search.png)
+
+### Notes, prompter and stopwatch
+
+- **Quick notes** keeps one plain-text note of up to 50,000 characters. It saves within a second of a change, and again when you leave the page or quit.
+- **Prompter** scrolls that note as a script while you read. **Space** reads or pauses, **Up** and **Down** move a line, **Left** and **Right** change the speed, and **Home** goes back to the top. It keeps going while you use another app and never takes the keyboard. With Windows' animation effects off, it turns a page at a time instead of scrolling.
+- **Stopwatch** keeps up to 100 laps. It keeps counting while Orbit is closed and while your PC sleeps, and changing the PC's date or time doesn't affect it. If Windows restarts while it's running, it goes by the date and time for that gap.
+
+![A note, the same note in Prompter, and a stopwatch with three laps](docs/notes-prompter-stopwatch.png)
 
 On Windows 11, **Liquid glass** in Settings blurs what is behind Orbit. It is off until you turn it on. Windows draws the blur, so Orbit never sees your screen. Orbit goes back to its solid look when transparency effects are off, or when you use a contrast theme, energy saver or Remote Desktop.
 
@@ -60,7 +68,9 @@ Orbit has no account, analytics or server of its own. These features are off unt
 - **Daily update checks** ask GitHub for this app's list of releases. Orbit sends no version, account or identifier.
 - **Local history** reads token counts from Codex and Claude Code logs on your PC. Nothing is uploaded.
 
-Settings are stored in `%APPDATA%\YQ Software Solutions\Orbit`, including your pinned apps and snippets. **Snippets are saved as plain text**, so don't keep passwords in them. If Orbit finds damaged settings, it keeps what it can read and moves the original to `settings.damaged.json`, then `settings.damaged-2.json` and so on, up to five.
+Settings are stored in `%APPDATA%\YQ Software Solutions\Orbit`, including your pinned apps and snippets. **Snippets and your quick note are saved as plain text and aren't encrypted**, so don't keep passwords in them. If Orbit finds damaged settings, it keeps what it can read and moves the original to `settings.damaged.json`, then `settings.damaged-2.json` and so on, up to five.
+
+The note has its own file there, `note.txt`. If that file is damaged, too long or changed by another app while Orbit is open, Orbit moves it to `note.kept.txt` before saving over it, then to `note.kept-2.txt` and so on, up to five.
 
 ## Code signing policy
 

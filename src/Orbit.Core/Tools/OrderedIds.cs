@@ -17,7 +17,7 @@ public static class OrderedIds
 
     /// <summary>What My tools holds until the user edits it. New tools appear in All tools and search without changing it.</summary>
     public static readonly IReadOnlyList<string> DefaultFavourites =
-        ["launcher", "clipboard", "snippets", "app-volume", "world-clocks", "math-pad", "text-cleanup", "dev-tools", "compare-text"];
+        ["launcher", "clipboard", "notes", "snippets", "app-volume", "world-clocks", "math-pad", "text-cleanup", "dev-tools", "compare-text"];
 
     /// <summary>Drops unknown and repeated ids. Null means the user hasn't changed anything, so the defaults apply.</summary>
     public static List<string> Clean(IEnumerable<string?>? saved, IReadOnlyList<string> defaults, IReadOnlySet<string> known) =>

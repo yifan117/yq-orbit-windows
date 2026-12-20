@@ -402,7 +402,7 @@ begin
     if CompareText(ParamStr(I), '/REMOVESETTINGS') = 0 then RemoveSettings := True;
   if RemoveSettings or not DirExists(SettingsFolder) then exit;
   RemoveSettings := SuppressibleMsgBox('Remove your Orbit settings too?' + #13#10#13#10 +
-    'This deletes your preferences, shelf list and focus history. The files on your shelf aren''t touched.' + #13#10#13#10 +
+    'This deletes your preferences, quick note, snippets, shelf list and focus history. The files on your shelf aren''t touched.' + #13#10#13#10 +
     'Choose No if you use another copy of Orbit or might install it again.',
     mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES;
 end;
@@ -431,6 +431,13 @@ begin
   DeleteFile(SettingsFolder + '\settings.damaged-3.json');
   DeleteFile(SettingsFolder + '\settings.damaged-4.json');
   DeleteFile(SettingsFolder + '\settings.damaged-5.json');
+  DeleteFile(SettingsFolder + '\note.txt');
+  DeleteFile(SettingsFolder + '\note.txt.tmp');
+  DeleteFile(SettingsFolder + '\note.kept.txt');
+  DeleteFile(SettingsFolder + '\note.kept-2.txt');
+  DeleteFile(SettingsFolder + '\note.kept-3.txt');
+  DeleteFile(SettingsFolder + '\note.kept-4.txt');
+  DeleteFile(SettingsFolder + '\note.kept-5.txt');
   DeleteFile(SettingsFolder + '\updates.json');
   DeleteFile(SettingsFolder + '\updates.json.tmp');
   DeleteFile(SettingsFolder + '\errors.log');
