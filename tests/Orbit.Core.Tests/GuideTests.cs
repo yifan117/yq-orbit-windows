@@ -34,6 +34,21 @@ public sealed class GuideTests : IDisposable
     }
 
     [Fact]
+    public void Nor_does_someone_whose_settings_are_locked()
+    {
+        File.WriteAllText(Saved, "{}");
+        using var held = new FileStream(Saved, FileMode.Open, FileAccess.Read, FileShare.None);
+        Assert.False(OrbitSettings.Load(Saved, _ => { }).ShowGuide);
+    }
+
+    [Fact]
+    public void A_damaged_file_still_remembers_a_guide_left_partway()
+    {
+        File.WriteAllText(Saved, """{ "ShowGuide": true, "FocusMinutes": "x" }""");
+        Assert.True(OrbitSettings.Load(Saved).ShowGuide);
+    }
+
+    [Fact]
     public void Private_features_start_off()
     {
         var settings = OrbitSettings.Load(Saved);

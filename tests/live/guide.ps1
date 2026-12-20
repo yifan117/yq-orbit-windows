@@ -52,7 +52,7 @@ try {
     Screen 'guide-1'
     Type-Key $enter
     Check 'Enter goes to step 2' (Step 2)
-    Check 'shortcuts have full names' ((Find-Elements (& $win) 'Open or close Orbit: Ctrl+Alt+O') -and (Find-Elements (& $win) 'Open Tools: Ctrl+Alt+K'))
+    Check 'shortcuts have full names' ((Find-Elements (& $win) 'Open or close Orbit: Ctrl+Alt+O') -and (Find-Elements (& $win) 'Search Tools: Ctrl+Alt+K'))
     Check 'the key pictures are not read out' (!(Find-Elements (& $win) 'Ctrl'))
     Screen 'guide-2'
     Send-Keys $o; Check 'Ctrl+Alt+O closes the guide' (Pill-Shown)

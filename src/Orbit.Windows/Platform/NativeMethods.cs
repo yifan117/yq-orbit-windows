@@ -80,6 +80,46 @@ internal static partial class NativeMethods
         return info.Work;
     }
 
+    [LibraryImport("user32.dll")]
+    public static partial IntPtr GetForegroundWindow();
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetForegroundWindow(IntPtr window);
+
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr GetShellWindow();
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(IntPtr window, out uint process);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowTextLengthW")]
+    private static partial int GetWindowTextLength(IntPtr window);
+
+    /// <summary>True for the taskbar and other untitled windows of Windows' own shell. Folder windows have a title.</summary>
+    public static bool IsShellSurface(IntPtr window)
+    {
+        GetWindowThreadProcessId(window, out var process);
+        GetWindowThreadProcessId(GetShellWindow(), out var shell);
+        return process == shell && GetWindowTextLength(window) == 0;
+    }
+
+    public delegate void WinEventProc(IntPtr hook, uint kind, IntPtr window, int item, int child, uint thread, uint time);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr module, WinEventProc changed, uint process, uint thread, uint flags);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool UnhookWinEvent(IntPtr hook);
+
+    /// <summary>Calls back on this thread when another app's window comes to the front. Keep the callback alive until it's unhooked.</summary>
+    public static IntPtr WatchForeground(WinEventProc changed)
+    {
+        const uint foreground = 3, outOfContext = 0, skipOwnProcess = 2;
+        return SetWinEventHook(foreground, foreground, IntPtr.Zero, changed, 0, 0, outOfContext | skipOwnProcess);
+    }
+
     public static void MoveWindow(IntPtr window, int x, int y)
     {
         const uint noSize = 0x1, noZOrder = 0x4, noActivate = 0x10;

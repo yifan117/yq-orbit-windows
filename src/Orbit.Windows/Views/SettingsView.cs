@@ -45,6 +45,7 @@ public sealed class SettingsView : IslandView
         root.Children.Add(_startup = Switch("Open Orbit when I sign in to Windows", StartupRegistration.IsEnabled(), StartupRegistration.Set));
         root.Children.Add(_clipboard = Switch("Remember copied text", Host.Settings.ClipboardHistory, Host.SetClipboardHistory));
         root.Children.Add(Switch("24-hour world clocks", Host.Settings.TwentyFourHour, on => Host.Settings.TwentyFourHour = on));
+        root.Children.Add(Ui.Row(Ui.Text("Tabs and tools"), Ui.Button("Edit tools and tabs", island.EditTools, "Link")));
         root.Children.Add(_updates);
         _shortcuts.Margin = new Thickness(0, 8, 0, 8);
         root.Children.Add(_shortcuts);
@@ -87,7 +88,7 @@ public sealed class SettingsView : IslandView
         _startup.Show(StartupRegistration.IsEnabled()); // Can change in Task Manager or Windows Settings.
         _clipboard.Show(Host.Settings.ClipboardHistory);
         _shortcuts.Text = _island.ShortcutsAvailable
-            ? "Ctrl+Alt+O opens or closes Orbit. Ctrl+Alt+K opens Tools."
+            ? "Ctrl+Alt+O opens or closes Orbit. Ctrl+Alt+K searches Tools."
             : "Another app is using Ctrl+Alt+O or Ctrl+Alt+K, so that shortcut won’t open Orbit.";
         Refresh();
     }

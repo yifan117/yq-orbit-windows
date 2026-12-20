@@ -115,7 +115,7 @@ public sealed class GuideView : IslandView
     {
         var page = Stack(Caption("These work in any app. Try the first one now, then press it again to come back."));
         page.Children.Add(Shortcut("Open or close Orbit", "Ctrl", "Alt", "O"));
-        page.Children.Add(Shortcut("Open Tools", "Ctrl", "Alt", "K"));
+        page.Children.Add(Shortcut("Search Tools", "Ctrl", "Alt", "K"));
         page.Children.Add(Shortcut("Close Orbit, or go back from a tool", "Esc"));
         ((FrameworkElement)page.Children[1]).Margin = new Thickness(0, 14, 0, 5);
         page.Children.Add(Caption(_island.ShortcutsAvailable
