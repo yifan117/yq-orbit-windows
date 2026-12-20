@@ -26,6 +26,9 @@
     <ProjectReference Include="..\Orbit.Core\Orbit.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Orbit.Windows.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <Resource Include="Assets\Orbit.ico" />
   </ItemGroup>
 </Project>

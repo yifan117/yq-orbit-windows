@@ -73,6 +73,7 @@ public partial class App : Application
             args.Handled = true;
         };
 
+        SessionEnding += (_, _) => Host.Updates.SessionEnding();
         await Host.StartAsync();
     }
 
@@ -102,11 +103,13 @@ public partial class App : Application
         menu.Items.Add(awake);
         menu.Items.Add(focus);
         menu.Items.Add(new WinForms.ToolStripSeparator());
+        var update = menu.Items.Add("Review update", null, (_, _) => _island?.ReviewUpdate());
         var dock = menu.Items.Add("Return to the top", null, (_, _) => _island?.ReturnToTop());
         menu.Items.Add("Settings", null, (_, _) => _island?.Expand(IslandTab.Settings));
         menu.Items.Add("Quit Orbit", null, (_, _) => Quit());
         menu.Opening += (_, _) =>
         {
+            update.Visible = Host.Updates.HasNews;
             dock.Visible = _island?.IsDocked == false;
             awake.Checked = Host.Awake.Session is not null;
             focus.Text = Host.Timer.Running ? "Pause timer" : Host.Timer.Paused ? "Resume timer" : "Start focus";
@@ -143,6 +146,8 @@ public partial class App : Application
         _wake?.Dispose();
         _quit?.Dispose();
         _instance?.Dispose();
+        if (QuittingForSetup) Host?.Updates.SessionEnding(); // Drops a waiting update, which would undo an uninstall.
+        Host?.Updates.InstallIfWaiting();
         base.OnExit(e);
     }
 }

@@ -19,6 +19,8 @@
             </Button.Template>
             <DockPanel Width="170">
                 <ContentControl x:Name="PillMark" DockPanel.Dock="Left" Focusable="False" />
+                <Ellipse x:Name="PillDot" DockPanel.Dock="Left" Width="6" Height="6" Margin="6,0,0,0" VerticalAlignment="Center"
+                         Fill="{DynamicResource Accent}" Visibility="Collapsed" />
                 <TextBlock x:Name="PillIcon" DockPanel.Dock="Right" Style="{StaticResource Icon}" FontSize="13"
                            Foreground="{DynamicResource Accent}" />
                 <TextBlock x:Name="PillText" Margin="8,0" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"

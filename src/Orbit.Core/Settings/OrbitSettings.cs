@@ -28,6 +28,9 @@ public sealed class OrbitSettings
     public TokenRate AnthropicRate { get; set; } = TokenRate.Sonnet;
     public string WorldZones { get; set; } = "Europe/London|America/New_York|Asia/Tokyo";
     public bool TwentyFourHour { get; set; }
+    /// <summary>Ask GitHub for a newer version once a day. Off until the user asks, like everything else that uses the network.</summary>
+    public bool CheckForUpdates { get; set; }
+    public bool InstallUpdatesOnQuit { get; set; }
     public List<string> Shelf { get; set; } = [];
     public List<DateTimeOffset> FocusHistory { get; set; } = [];
     /// <summary>A timed Awake session to resume after restart. Indefinite sessions are not resumed.</summary>
