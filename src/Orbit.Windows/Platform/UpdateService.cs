@@ -25,7 +25,9 @@ internal sealed record UpdateParts(UpdateSource Source, IReadOnlyList<string> Ke
         var parts = new UpdateParts(new UpdateSource(SystemClock.Instance), UpdateKeys.Production, InstalledCopy.IsInstalled, Environment.IsPrivilegedProcess,
             data, Path.Combine(local, "Updates"), SystemClock.Instance, start => Process.Start(start)?.Dispose());
 #if DEBUG
-        if (UpdateTestServer.FromEnvironment() is { } test) return parts with { Source = test.Source, Keys = test.Keys, IsInstalled = test.Installed };
+        // GitHub's test computers run everything as administrator, where Orbit would refuse to download.
+        if (UpdateTestServer.FromEnvironment() is { } test)
+            return parts with { Source = test.Source, Keys = test.Keys, IsInstalled = test.Installed, IsElevated = false };
 #endif
         return parts;
     }
