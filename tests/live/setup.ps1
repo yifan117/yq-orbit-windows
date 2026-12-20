@@ -48,6 +48,21 @@ function Start-Orbit($path) {
 function Reopened {
     Until 30000 { $r = @(Running); $r.Count -eq 1 -and $r[0].CommandLine -match '--background' -and $r[0].ExecutablePath -eq $exe -and (Find-Control (Orbit-Window ([int]$r[0].ProcessId)) 'Open Orbit') }
 }
+# Says why, because a failure here could be Orbit not starting, crashing, or hiding from a full-screen app.
+function Explain-Orbit {
+    $all = @(Running)
+    "      Orbit programs: $($all.Count), name taken: $(Orbit-Open)"
+    foreach ($r in $all) {
+        $window = Orbit-Window ([int]$r.ProcessId)
+        $names = if ($window) { @($window.FindAll($T::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -join ', ' }
+        "      $($r.ProcessId) started $($r.CreationDate), command: $($r.CommandLine), window: $([bool]$window), contents: $names"
+    }
+    $state = 0; $null = [Shell]::SHQueryUserNotificationState([ref]$state); "      full-screen state: $state"
+    Get-ChildItem "$local\YQ Software Solutions", (Split-Path $data) -Recurse -Filter errors.log -ErrorAction Ignore | ForEach-Object { Get-Content $_.FullName -Tail 20 }
+    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-2) } -ErrorAction Ignore |
+        Where-Object { $_.Message -match 'Orbit' } | Select-Object -First 3 | ForEach-Object { "      $($_.ProviderName): $($_.Message)" }
+}
+Add-Type 'using System.Runtime.InteropServices; public static class Shell { [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state); }'
 function Stop-Orbit {
     $null = Until 5000 { Request-Quit }
     if (!(Until 10000 { !(Running) })) { throw 'Orbit did not quit' }
@@ -87,7 +102,17 @@ if ($Basic) {
     $orbit = Start-Orbit $exe
     Check 'updates silently while open' ((Run-Quietly $Setup ($quiet + '/RELAUNCH')) -eq 0 -and (Version $exe) -eq $newVersion)
     Check 'the old Orbit quit by itself' ($orbit.HasExited -and $orbit.ExitCode -eq 0)
-    Check 'and the new one opened' (Reopened)
+    $opened = Reopened
+    Check 'and the new one opened' $opened
+    if (!$opened) { Explain-Orbit }
+    # Once in a while it didn't, so try it often.
+    $missed = 0
+    foreach ($try in 1..10) {
+        $old = @(Running)[0].ProcessId
+        $code = Run-Quietly $Setup ($quiet + '/RELAUNCH')
+        if ($code -ne 0 -or !(Reopened) -or @(Running)[0].ProcessId -eq $old) { $missed++; "      try $try, exit ${code}:"; Explain-Orbit }
+    }
+    Check "and opens again after each of 10 updates ($missed missed)" ($missed -eq 0)
     Check 'uninstalls while open' ((Remove-Orbit '/REMOVESETTINGS') -and !(Running))
     Check 'leaves this user as it was' (Same $before)
     "$script:Failures failed"
@@ -271,7 +296,7 @@ Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $name
 $second = Start-Process "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -Credential (New-Object PSCredential($name, $password)) -LoadUserProfile -WorkingDirectory $shared -PassThru -ArgumentList `
     "-NoProfile -ExecutionPolicy Bypass -Command `"`$env:GITHUB_ACTIONS = 'true'; & '$shared\live\setup.ps1' -Basic -Setup '$shared\new.exe' -OldSetup '$shared\old.exe' *> '$shared\log\log.txt'; exit `$LASTEXITCODE`""
 $null = $second.Handle
-$finished = $second.WaitForExit(300000)
+$finished = $second.WaitForExit(600000)
 Get-Content "$shared\log\log.txt" -ErrorAction Ignore | ForEach-Object { "    $_" }
 Check "works for $name" ($finished -and $second.ExitCode -eq 0)
 Check 'this user is as it was' (Same $before)
