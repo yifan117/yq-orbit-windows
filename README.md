@@ -6,7 +6,7 @@ Music controls, a file shelf, Focus and break timers, Keep awake, AI usage and s
 
 **[Download Orbit 0.1.0 Beta 1](https://github.com/yifan117/yq-orbit-windows/releases/tag/v0.1.0-beta.1)** for Windows 10 version 2004 or later, on a 64-bit Intel or AMD PC. Unzip it and open `Orbit.exe`. You don't need to install .NET.
 
-This beta isn't code signed, so Windows may warn you before opening it. Only continue if you downloaded it from the link above. Orbit doesn't update itself yet, so check the [releases page](https://github.com/yifan117/yq-orbit-windows/releases) for newer versions.
+This beta isn't code signed, so Windows may warn you before opening it. Only continue if you downloaded it from the link above. Beta 1 can't check for updates, so look at the [releases page](https://github.com/yifan117/yq-orbit-windows/releases) for newer versions. Later versions can check from Settings.
 
 To remove Orbit, turn off its startup setting if you use it, quit it and delete the folder you unzipped. To remove your settings too, delete `%APPDATA%\YQ Software Solutions\Orbit`.
 
@@ -27,12 +27,19 @@ On Windows 11, **Liquid glass** in Settings blurs what is behind Orbit. It is of
 
 ![Orbit's solid look above its liquid glass look, over light, dark and busy backgrounds](docs/images/liquid-glass.png)
 
+## Updates
+
+Choose **Check now** in Settings, or turn on daily checks. A small dot means there is a newer version, and **Review** shows what changed. You can skip a version.
+
+Copies from the ZIP link to the release page. Installed copies are designed to update themselves, but this stays off until releases are signed with Orbit's update key. [How updates work](docs/updates.md) explains the checks.
+
 ## Privacy
 
 Orbit has no account, analytics or server of its own. These features are off until you turn them on:
 
 - **Clipboard history** stays in memory, is cleared when you quit, and skips copies that password managers mark as private.
 - **Allowance checks** run the Codex or Claude Code program already on your PC, which contacts its own provider. Orbit never reads your sign-in details.
+- **Daily update checks** ask GitHub for this app's list of releases. Orbit sends no version, account or identifier.
 - **Local history** reads token counts from Codex and Claude Code logs on your PC. Nothing is uploaded.
 
 Settings are stored in `%APPDATA%\YQ Software Solutions\Orbit`.

@@ -35,6 +35,8 @@
                         <ScaleTransform x:Name="PillMarkScale" />
                     </ContentControl.RenderTransform>
                 </ContentControl>
+                <Ellipse x:Name="PillDot" DockPanel.Dock="Left" Width="6" Height="6" Margin="6,0,0,0" VerticalAlignment="Center"
+                         Fill="{DynamicResource Accent}" Visibility="Collapsed" />
                 <Grid DockPanel.Dock="Right">
                     <Ellipse x:Name="PillHalo" Width="26" Height="26" Margin="-8" Fill="{DynamicResource AccentSoft}" Opacity="0" />
                     <TextBlock x:Name="PillIcon" Style="{StaticResource Icon}" FontSize="13" Foreground="{DynamicResource Accent}"
