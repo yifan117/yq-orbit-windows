@@ -68,6 +68,10 @@ jobs:
   # On a computer that has never had Orbit or the build tools' output on it.
   try:
     needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [guide, setup]
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -84,14 +88,15 @@ jobs:
           path: old
       - run: Expand-Archive new/orbit-windows-x64.zip portable
       - name: Try the first-run guide
+        if: matrix.part == 'guide'
         shell: powershell
         run: ./tests/live/guide.ps1 -Exe portable/Orbit/Orbit.exe -Screens screens
       - name: Try setup
-        if: ${{ !cancelled() }}
+        if: matrix.part == 'setup'
         shell: powershell
         run: ./tests/live/setup.ps1 -Setup (Resolve-Path new/orbit-windows-setup.exe) -OldSetup (Resolve-Path old/orbit-windows-setup.exe) -Portable (Resolve-Path portable/Orbit) -Screens screens
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: screenshots
+          name: screenshots-${{ matrix.part }}
           path: screens

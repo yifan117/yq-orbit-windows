@@ -102,6 +102,7 @@ const
   OrbitMutex = '{#AppId}';
   OrbitQuitEvent = '{#AppId}.Quit';
   EventModifyState = 2;
+  ReparsePoint = $400;
 
 var
   InstalledVersion: String;
@@ -148,6 +149,7 @@ begin
 end;
 
 // Orbit quits as it does from its own menu, so it saves first. It's never forced to close.
+// When Orbit starts an update as it quits, it can't be asked again, but its program file takes a moment to be free.
 function CloseOrbit(AnyCopy: Boolean): Boolean;
 var
   Waited: Integer;
@@ -156,7 +158,7 @@ begin
   Asked := False;
   Waited := 0;
   Result := not IsOrbitOpen(AnyCopy);
-  while not Result and ((Waited < 2000) or (Asked and (Waited < 20000))) do begin
+  while not Result and ((Waited < 2000) or ((Asked or not CheckForMutexes(OrbitMutex)) and (Waited < 20000))) do begin
     if not Asked then Asked := AskOrbitToQuit;
     Sleep(100);
     Waited := Waited + 100;
@@ -262,6 +264,7 @@ end;
 function InitializeSetup: Boolean;
 begin
   Result := True;
+  if RegQueryStringValue(HKCU, 'Software\YQ Software Solutions\Orbit', 'InstallDir', OrbitPath) then OrbitPath := OrbitPath + '\Orbit.exe';
   if not RegQueryStringValue(HKCU, UninstallKey, 'DisplayVersion', InstalledVersion) then InstalledVersion := '';
   if (InstalledVersion <> '') and (CompareVersions(InstalledVersion, '{#AppVersion}') > 0) then
     Result := SuppressibleMsgBox('Orbit ' + InstalledVersion + ' is already installed, and it''s newer than this one.' + #13#10#13#10 +
@@ -274,7 +277,8 @@ var
 begin
   Result := '';
   OrbitPath := ExpandConstant('{app}\Orbit.exe');
-  WasOpen := IsOrbitOpen(True);
+  // Not IsOrbitOpen. An Orbit the person has just quit can still be closing, and shouldn't come back.
+  WasOpen := CheckForMutexes(OrbitMutex);
   if CloseOrbitOrAsk(True) then ClosedOrbit := ClosedOrbit or WasOpen
   else Result := 'Orbit is still open, so nothing was installed. Quit Orbit and run setup again.';
 end;
@@ -284,12 +288,12 @@ begin
   if CurStep = ssPostInstall then Installed := True;
 end;
 
-// If installing failed after Orbit was closed, open the copy that's still there.
+// If installing failed after Orbit was closed for it, open the copy that's still there.
 procedure DeinitializeSetup;
 var
   Code: Integer;
 begin
-  if ClosedOrbit and not Installed and FileExists(OrbitPath) then
+  if not Installed and ShouldReopen and FileExists(OrbitPath) and not CheckForMutexes(OrbitMutex) then
     ExecAsOriginalUser(OrbitPath, '--background', '', SW_SHOWNORMAL, ewNoWait, Code);
 end;
 
@@ -318,9 +322,45 @@ procedure DeleteSettings;
 begin
   DeleteFile(SettingsFolder + '\settings.json');
   DeleteFile(SettingsFolder + '\settings.json.tmp');
+  DeleteFile(SettingsFolder + '\settings.damaged.json');
+  DeleteFile(SettingsFolder + '\updates.json');
+  DeleteFile(SettingsFolder + '\updates.json.tmp');
   DeleteFile(SettingsFolder + '\errors.log');
   RemoveDir(SettingsFolder);
   RemoveDir(ExtractFileDir(SettingsFolder));
+end;
+
+function IsDownloadFolder(const Find: TFindRec): Boolean;
+var
+  I: Integer;
+begin
+  Result := (Find.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0) and (Find.Attributes and ReparsePoint = 0) and (Length(Find.Name) = 32);
+  for I := 1 to Length(Find.Name) do
+    if Pos(Lowercase(Copy(Find.Name, I, 1)), '0123456789abcdef') = 0 then Result := False;
+end;
+
+// Updates Orbit downloaded, each in a folder named with 32 random hexadecimal digits.
+procedure DeleteDownloads;
+var
+  Orbit, Updates: String;
+  Find: TFindRec;
+begin
+  Orbit := ExpandConstant('{localappdata}\YQ Software Solutions\Orbit');
+  Updates := Orbit + '\Updates';
+  if FindFirst(Updates + '\*', Find) then
+    try
+      repeat
+        if IsDownloadFolder(Find) then begin
+          DeleteFile(Updates + '\' + Find.Name + '\orbit-windows-setup.exe');
+          RemoveDir(Updates + '\' + Find.Name);
+        end;
+      until not FindNext(Find);
+    finally
+      FindClose(Find);
+    end;
+  RemoveDir(Updates);
+  RemoveDir(Orbit);
+  RemoveDir(ExtractFileDir(Orbit));
 end;
 
 // Another copy of Orbit can own the startup entry, so remove it only if it opens this one.
@@ -340,5 +380,8 @@ begin
     if not CloseOrbitOrAsk(False) then Abort;
     RemoveStartup;
   end
-  else if (CurUninstallStep = usPostUninstall) and RemoveSettings then DeleteSettings;
+  else if CurUninstallStep = usPostUninstall then begin
+    DeleteDownloads;
+    if RemoveSettings then DeleteSettings;
+  end;
 end;

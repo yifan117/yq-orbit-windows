@@ -36,7 +36,8 @@ function Run-Quietly($file, [string[]]$options) {
 }
 function Remove-Orbit([string[]]$options) {
     $null = Run-Quietly "$app\unins000.exe" ($quiet + @($options | Where-Object { $_ }))
-    Until 30000 { !(Test-Path $uninstall) -and !(Test-Path "$app\unins000.exe") }
+    # It finishes from a copy of itself in the temporary folder.
+    Until 30000 { !(Test-Path $uninstall) -and !(Test-Path "$app\unins000.exe") -and !(Get-CimInstance Win32_Process -Filter "CommandLine LIKE '%SECONDPHASE%' AND Name <> 'powershell.exe'") }
 }
 function Running { @(Get-CimInstance Win32_Process -Filter "Name='Orbit.exe'") }
 function Start-Orbit($path) {
@@ -59,7 +60,7 @@ function State {
     Get-ChildItem 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall' | ForEach-Object Name
     Get-ChildItem 'HKCU:\Software' | ForEach-Object Name
     Get-ChildItem $env:ProgramFiles, ${env:ProgramFiles(x86)} | ForEach-Object FullName
-    Listing "$local\Programs"; Listing "$roaming\YQ Software Solutions"
+    Listing "$local\Programs"; Listing "$local\YQ Software Solutions"; Listing "$roaming\YQ Software Solutions"
     Listing (Split-Path $menu); Listing (Split-Path $desktop)
 }
 function Same($before) {
@@ -155,7 +156,12 @@ $null = Until 20000 { Orbit-Open }
 $code = Run-Quietly $Setup $quiet
 Check "gives up when Orbit can't be closed (exit $code, $script:Seconds s)" ($code -ne 0 -and (Version $exe) -eq $oldVersion -and !$beta.HasExited)
 Stop-Process -Id $beta.Id; $null = Until 5000 { !(Orbit-Open) }
-Check 'works once it is closed' ((Run-Quietly $Setup $quiet) -eq 0 -and (Version $exe) -eq $newVersion)
+$null = Run-Quietly $Setup $quiet; $null = Remove-Orbit; $null = Run-Quietly $OldSetup $quiet
+# Orbit starts "install when I quit" as its last step, so its file is in use but its name is already free.
+$busy = Start-Process powershell "-NoProfile -Command `$f = [IO.File]::Open('$exe', 'Open', 'Read', 'Read'); Start-Sleep 5" -PassThru -WindowStyle Hidden
+$null = Until 10000 { try { [IO.File]::Open($exe, 'Open', 'ReadWrite', 'ReadWrite').Dispose(); $false } catch { $true } }
+Check 'waits for an Orbit that is still quitting' ((Run-Quietly $Setup $quiet) -eq 0 -and (Version $exe) -eq $newVersion -and $script:Seconds -gt 3)
+Check 'and does not bring it back' (!(Until 2000 { Running }))
 
 '--- Another copy of Orbit'
 Set-ItemProperty $run Orbit $foreign
@@ -186,53 +192,17 @@ Check 'settings are kept by default' ((Get-Content $settings -Raw | ConvertFrom-
 Remove-Item $app -Recurse
 $null = Run-Quietly $Setup $quiet
 [IO.File]::WriteAllText("$data\my notes.txt", 'mine')
+foreach ($name in 'settings.json.tmp', 'settings.damaged.json', 'updates.json', 'updates.json.tmp', 'errors.log') { [IO.File]::WriteAllText("$data\$name", '') }
+$updates = "$local\YQ Software Solutions\Orbit\Updates"
+$download = "$updates\$([guid]::NewGuid().ToString('N'))"
+$null = New-Item -ItemType Directory $download, "$updates\mine"
+[IO.File]::WriteAllText("$download\orbit-windows-setup.exe", ''); [IO.File]::WriteAllText("$updates\mine\orbit-windows-setup.exe", 'mine')
 Check 'uninstalls with settings' (Remove-Orbit '/REMOVESETTINGS')
 "left in the settings folder: $(@(Listing $data) -join ' | ')"
 Check "removing settings keeps a file Orbit didn't write" ((@(Listing $data) -join '|') -eq "$data\my notes.txt")
-Remove-Item (Split-Path $data) -Recurse
+Check 'downloaded updates are removed, and nothing else beside them' ((@(Listing $updates) -join '|') -eq "$updates\mine|$updates\mine\orbit-windows-setup.exe")
+Remove-Item (Split-Path $data), "$local\YQ Software Solutions" -Recurse
 Check 'the computer is as it was' (Same $before)
-
-'--- The wizard'
-if ($Screens) { $null = New-Item -ItemType Directory -Force $Screens; $Screens = (Resolve-Path $Screens).Path }
-$wizard = { $A::RootElement.FindFirst($T::Children, (Condition $A::NameProperty 'Orbit Setup')) }
-$removal = { $A::RootElement.FindFirst($T::Children, (Condition $A::NameProperty 'Orbit Uninstall')) }
-function Shot($window, $name) { if ($Screens) { Start-Sleep -Milliseconds 500; Save-Screen (& $window) (Join-Path $Screens "$name.png") } }
-function Texts($window) {
-    try { (& $window).FindAll($T::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName) $($_.Current.Name)" } } catch { }
-}
-$process = Start-Process $Setup -PassThru; $null = $process.Handle
-Check 'the wizard opens' (Until 30000 { Find-Control (& $wizard) 'Next' })
-Shot $wizard 'setup-1-welcome'
-Check 'it says what it installs' ((Texts $wizard) -match 'administrator rights')
-Texts $wizard
-Press $wizard 'Next'
-$null = Until 5000 { (Texts $wizard) -match 'desktop shortcut' }
-Shot $wizard 'setup-2-extras'
-Texts $wizard
-$extras = (& $wizard).FindAll($T::Descendants, (Condition $A::ControlTypeProperty ([Windows.Automation.ControlType]::CheckBox)))
-Check 'two extras, both off' ($extras.Count -eq 2 -and !($extras | Where-Object { Is-On $_ }))
-Press $wizard 'Next'; $null = Until 5000 { Find-Control (& $wizard) 'Install' }
-Shot $wizard 'setup-3-ready'
-Press $wizard 'Install'
-Check 'it finishes' (Until 120000 { Find-Control (& $wizard) 'Finish' })
-Shot $wizard 'setup-4-finished'
-Press $wizard 'Finish'
-Check 'it exits cleanly' ($process.WaitForExit(20000) -and $process.ExitCode -eq 0)
-Check 'Orbit opens on the guide' (Until 30000 { $r = @(Running); $r -and (Find-Control (Orbit-Window ([int]$r[0].ProcessId)) 'Skip guide') })
-Check 'nothing extra was added' (!(Test-Path $desktop) -and !(Value $run 'Orbit'))
-Start-Process "$app\unins000.exe"
-$null = Until 20000 { Find-Control (& $removal) 'Yes' }; Shot $removal 'uninstall-1-confirm'; Press $removal 'Yes'
-# The question appears in front of the progress window, so look through every window.
-$asks = { $A::RootElement.FindAll($T::Children, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match 'Orbit' -and (Find-Control $_ 'No') } | Select-Object -First 1 }
-$null = Until 20000 { (Texts $asks) -match 'settings too' }
-Check 'it asks about settings' ((Texts $asks) -match 'settings too')
-Shot $asks 'uninstall-2-settings'
-Press $asks 'No'
-$done = { $A::RootElement.FindAll($T::Children, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match 'Orbit' -and (Find-Control $_ 'OK') } | Select-Object -First 1 }
-$null = Until 60000 { & $done }; Press $done 'OK'
-Check 'it uninstalls' ((Until 20000 { !(Test-Path $uninstall) -and !(Test-Path $app) }) -and !(Running))
-Check 'choosing No keeps settings' (Test-Path $settings)
-Remove-Item (Split-Path $data) -Recurse
 
 '--- A standard user with an awkward name'
 $name = "Zo$([char]0xEB) O'Neil & Co"
@@ -249,6 +219,53 @@ $finished = $second.WaitForExit(300000)
 Get-Content "$shared\log\log.txt" -ErrorAction Ignore | ForEach-Object { "    $_" }
 Check "works for $name" ($finished -and $second.ExitCode -eq 0)
 Check 'this user is as it was' (Same $before)
+
+'--- The wizard'
+if ($Screens) { $null = New-Item -ItemType Directory -Force $Screens; $Screens = (Resolve-Path $Screens).Path }
+$wizard = { $A::RootElement.FindFirst($T::Children, (Condition $A::NameProperty 'Orbit Setup')) }
+$removal = { $A::RootElement.FindFirst($T::Children, (Condition $A::NameProperty 'Orbit Uninstall')) }
+function Shot($window, $name) { if ($Screens) { Start-Sleep -Milliseconds 500; Save-Screen (& $window) (Join-Path $Screens "$name.png") } }
+# Setup's buttons don't offer screen reader actions on every version of Windows, so send them a click.
+function Find-Button($window, $name) { Find-Elements $window $name | Where-Object { $_.Current.NativeWindowHandle -and $_.Current.ClassName -match 'Button' } | Select-Object -First 1 }
+function Push($window, $name) {
+    if (!(Until 10000 { Find-Button (& $window) $name })) { Texts $window; throw "Missing button: $name" }
+    [Keyboard]::PostMessage([IntPtr](Find-Button (& $window) $name).Current.NativeWindowHandle, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+}
+function Texts($window) {
+    try { (& $window).FindAll($T::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName) $($_.Current.ClassName): $($_.Current.Name)" } } catch { }
+}
+$process = Start-Process $Setup -PassThru; $null = $process.Handle
+Check 'the wizard opens' (Until 30000 { Find-Button (& $wizard) 'Next' })
+Shot $wizard 'setup-1-welcome'
+Check 'it says what it installs' ((Texts $wizard) -match 'administrator rights')
+Push $wizard 'Next'
+$null = Until 5000 { (Texts $wizard) -match 'desktop shortcut' }
+Shot $wizard 'setup-2-extras'
+Texts $wizard
+$extras = (& $wizard).FindAll($T::Descendants, (Condition $A::ControlTypeProperty ([Windows.Automation.ControlType]::CheckBox)))
+Check 'two extras, both off' ($extras.Count -eq 2 -and !($extras | Where-Object { Is-On $_ }))
+Push $wizard 'Next'; $null = Until 5000 { Find-Button (& $wizard) 'Install' }
+Shot $wizard 'setup-3-ready'
+Push $wizard 'Install'
+Check 'it finishes' (Until 120000 { Find-Button (& $wizard) 'Finish' })
+Shot $wizard 'setup-4-finished'
+Push $wizard 'Finish'
+Check 'it exits cleanly' ($process.WaitForExit(20000) -and $process.ExitCode -eq 0)
+Check 'Orbit opens on the guide' (Until 30000 { $r = @(Running); $r -and (Find-Control (Orbit-Window ([int]$r[0].ProcessId)) 'Skip guide') })
+Check 'nothing extra was added' (!(Test-Path $desktop) -and !(Value $run 'Orbit'))
+Start-Process "$app\unins000.exe"
+$null = Until 20000 { Find-Button (& $removal) 'Yes' }; Shot $removal 'uninstall-1-confirm'; Push $removal 'Yes'
+# The question appears in front of the progress window, so look through every window.
+$asks = { $A::RootElement.FindAll($T::Children, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match 'Orbit' -and (Find-Button $_ 'No') } | Select-Object -First 1 }
+$null = Until 20000 { (Texts $asks) -match 'settings too' }
+Check 'it asks about settings' ((Texts $asks) -match 'settings too')
+Shot $asks 'uninstall-2-settings'
+Push $asks 'No'
+$done = { $A::RootElement.FindAll($T::Children, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match 'Orbit' -and (Find-Button $_ 'OK') } | Select-Object -First 1 }
+$null = Until 60000 { & $done }; Push $done 'OK'
+Check 'it uninstalls' ((Until 20000 { !(Test-Path $uninstall) -and !(Test-Path $app) }) -and !(Running))
+Check 'choosing No keeps settings' (Test-Path $settings)
+Remove-Item (Split-Path $data) -Recurse
 
 "$script:Failures failed"
 exit [int]($script:Failures -gt 0)
