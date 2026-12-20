@@ -15,9 +15,11 @@ public sealed class ClipboardWatcher : IDisposable
         "Clipboard Viewer Ignore",
     ];
 
+    /// <summary>Marks Orbit's own copies. It travels with the data, so it holds however many updates Windows sends.</summary>
+    private const string OwnCopy = "YQSoftwareSolutions.Orbit.OwnCopy";
+
     private readonly ClipboardHistory _history;
     private HwndSource? _source;
-    private bool _suppressNext;
 
     public ClipboardWatcher(ClipboardHistory history) => _history = history;
 
@@ -37,18 +39,16 @@ public sealed class ClipboardWatcher : IDisposable
             : !NativeMethods.RemoveClipboardFormatListener(_source.Handle) && Enabled;
     }
 
-    /// <summary>Copies text from Orbit's own history without recording it again as new.</summary>
-    public void Copy(string text)
+    /// <summary>Copies text without recording it in Orbit's clipboard history.</summary>
+    /// <returns>False when another app kept the clipboard busy.</returns>
+    public bool Copy(string text)
     {
-        _suppressNext = Enabled; // Nothing arrives to suppress while history is off.
-        if (!TrySet(text)) _suppressNext = false;
-    }
-
-    public static bool TrySet(string text)
-    {
+        var data = new DataObject();
+        data.SetText(text);
+        data.SetData(OwnCopy, new System.IO.MemoryStream([1]));
         for (var attempt = 0; attempt < 5; attempt++)
         {
-            try { Clipboard.SetText(text); return true; }
+            try { Clipboard.SetDataObject(data, copy: true); return true; }
             catch (COMException) { Thread.Sleep(30); }
         }
         return false;
@@ -57,11 +57,10 @@ public sealed class ClipboardWatcher : IDisposable
     private IntPtr Hook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (msg != NativeMethods.WM_CLIPBOARDUPDATE || !Enabled) return IntPtr.Zero;
-        if (_suppressNext) { _suppressNext = false; return IntPtr.Zero; }
         try
         {
             var data = Clipboard.GetDataObject();
-            if (data is null || !data.GetDataPresent(DataFormats.UnicodeText)) return IntPtr.Zero;
+            if (data is null || !data.GetDataPresent(DataFormats.UnicodeText) || data.GetDataPresent(OwnCopy)) return IntPtr.Zero;
             var sensitive = Sensitive.Any(data.GetDataPresent) || HistoryDisallowed(data);
             _history.Record(data.GetData(DataFormats.UnicodeText) as string, DateTimeOffset.Now, sensitive);
         }

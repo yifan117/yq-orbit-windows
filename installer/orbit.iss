@@ -427,6 +427,10 @@ begin
   DeleteFile(SettingsFolder + '\settings.json');
   DeleteFile(SettingsFolder + '\settings.json.tmp');
   DeleteFile(SettingsFolder + '\settings.damaged.json');
+  DeleteFile(SettingsFolder + '\settings.damaged-2.json');
+  DeleteFile(SettingsFolder + '\settings.damaged-3.json');
+  DeleteFile(SettingsFolder + '\settings.damaged-4.json');
+  DeleteFile(SettingsFolder + '\settings.damaged-5.json');
   DeleteFile(SettingsFolder + '\updates.json');
   DeleteFile(SettingsFolder + '\updates.json.tmp');
   DeleteFile(SettingsFolder + '\errors.log');

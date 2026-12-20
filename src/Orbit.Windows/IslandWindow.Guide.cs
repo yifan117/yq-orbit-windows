@@ -32,7 +32,7 @@ public partial class IslandWindow
         EndGuide();
         Expand(null);
         // The tabs can't take the keyboard until they're laid out again.
-        Dispatcher.InvokeAsync(() => _tabButtons[_tab].Focus(), DispatcherPriority.Input);
+        Dispatcher.InvokeAsync(() => _tabButtons.Values.FirstOrDefault(tab => tab.IsChecked == true)?.Focus(), DispatcherPriority.Input);
     }
 
     private void SkipGuide()

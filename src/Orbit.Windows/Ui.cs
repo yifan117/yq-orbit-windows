@@ -14,7 +14,8 @@ internal static class Glyphs
         Close = "\uE711", Pin = "\uE718", Unpin = "\uE77A", Copy = "\uE8C8", Reveal = "\uE838", Clipboard = "\uE77F",
         Volume = "\uE767", Mute = "\uE74F", Globe = "\uE774", Calculator = "\uE8EF", Text = "\uE8D2", Code = "\uE943",
         Compare = "\uE8AB", Coffee = "\uEC32", Add = "\uE710", Remove = "\uE738", Refresh = "\uE72C", Down = "\uE70D",
-        File = "\uE8A5";
+        File = "\uE8A5", Launcher = "\uECAA", Snippet = "\uE90A", Search = "\uE721", Edit = "\uE70F", MoveUp = "\uE74A",
+        MoveDown = "\uE74B", Star = "\uE734", StarFilled = "\uE735";
 }
 
 /// <summary>Builds the small repeated pieces that views create at runtime.</summary>
