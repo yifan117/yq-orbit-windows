@@ -105,14 +105,22 @@ if ($Basic) {
     $opened = Reopened
     Check 'and the new one opened' $opened
     if (!$opened) { Explain-Orbit }
-    # Once in a while it didn't, so try it often.
+    # Once it didn't, so repeat the whole update. Orbit unpacks part of .NET the first time a version opens, so clear that too.
     $missed = 0
-    foreach ($try in 1..10) {
-        $old = @(Running)[0].ProcessId
-        $code = Run-Quietly $Setup ($quiet + '/RELAUNCH')
-        if ($code -ne 0 -or !(Reopened) -or @(Running)[0].ProcessId -eq $old) { $missed++; "      try $try, exit ${code}:"; Explain-Orbit }
+    foreach ($try in 1..8) {
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        try {
+            if (!(Remove-Orbit)) { throw 'Orbit was not removed' }
+            Remove-Item "$env:TEMP\.net" -Recurse -ErrorAction Ignore
+            if ((Run-Quietly $OldSetup $quiet) -ne 0) { throw 'The older Orbit was not installed' }
+            $orbit = Start-Orbit $exe
+            $code = Run-Quietly $Setup ($quiet + '/RELAUNCH')
+            if ($code -ne 0 -or (Version $exe) -ne $newVersion) { throw "The update failed (exit $code)" }
+            if (!(Reopened)) { throw 'Orbit did not open again' }
+        }
+        catch { $missed++; "      try $try, $([int]$watch.Elapsed.TotalSeconds) s: $_"; Explain-Orbit }
     }
-    Check "and opens again after each of 10 updates ($missed missed)" ($missed -eq 0)
+    Check "and opens again after each of 8 more updates ($missed missed)" ($missed -eq 0)
     Check 'uninstalls while open' ((Remove-Orbit '/REMOVESETTINGS') -and !(Running))
     Check 'leaves this user as it was' (Same $before)
     "$script:Failures failed"
