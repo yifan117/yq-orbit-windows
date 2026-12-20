@@ -41,8 +41,6 @@ public partial class IslandWindow : Window
         RestorePosition();
         PillMark.Content = Ui.Mark(18);
         MenuMark.Content = Ui.Mark(17);
-        BuildTabs();
-
         _hoverOpen.Tick += (_, _) =>
         {
             _hoverOpen.Stop();
@@ -74,7 +72,7 @@ public partial class IslandWindow : Window
         SystemEvents.UserPreferenceChanged += OnPreferenceChanged;
         App.Host.Changed += UpdateNow;
         App.Host.Tick += OnTick;
-        App.Host.Layout.Changed += BuildTabs;
+        App.Host.Layout.Changed += OnLayoutChanged;
         Deactivated += (_, _) => _appBefore = IntPtr.Zero; // The user has moved to another app themselves.
         UpdateNow();
     }
@@ -140,6 +138,7 @@ public partial class IslandWindow : Window
         if (!wasExpanded)
         {
             ChooseDirection();
+            if (_tabButtons.Count == 0) BuildTabs(); // Left until now, so starting in the background stays light.
             _appBefore = activate ? NativeMethods.GetForegroundWindow() : IntPtr.Zero;
         }
         _openedByHover = false;
@@ -204,6 +203,11 @@ public partial class IslandWindow : Window
         Page.Content = view;
         if (IsExpanded) view.Shown();
         SelectTab();
+    }
+
+    private void OnLayoutChanged()
+    {
+        if (_tabButtons.Count > 0) BuildTabs();
     }
 
     /// <summary>Fills the tab bar in the user's order, with Settings as the gear on the right, as on the Mac.</summary>
@@ -396,7 +400,7 @@ public partial class IslandWindow : Window
         SystemEvents.UserPreferenceChanged -= OnPreferenceChanged;
         App.Host.Changed -= UpdateNow;
         App.Host.Tick -= OnTick;
-        App.Host.Layout.Changed -= BuildTabs;
+        App.Host.Layout.Changed -= OnLayoutChanged;
         foreach (var key in _hotKeys) key.Dispose();
     }
 }
