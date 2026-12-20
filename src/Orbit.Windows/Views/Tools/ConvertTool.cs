@@ -223,6 +223,8 @@ internal sealed class ConvertTool : IslandView
             ErrorLog.Write(e);
             message = "Something went wrong, so nothing was saved.";
         }
+        // Windows' codecs keep whole pictures in memory until .NET notices they're finished with.
+        if (format is not null) _ = Task.Run(() => { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); });
         var focus = _cancel.IsKeyboardFocused;
         _job = null;
         Busy();
