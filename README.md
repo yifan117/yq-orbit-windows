@@ -23,6 +23,10 @@ Orbit starts as a notch at the top of the screen. Click it to open. Drag it away
 
 Press **Ctrl+Alt+O** to open or close it from anywhere, or **Ctrl+Alt+K** for Tools. Orbit hides while a full-screen app is running.
 
+On Windows 11, **Liquid glass** in Settings blurs what is behind Orbit. It is off until you turn it on. Windows draws the blur, so Orbit never sees your screen. Orbit goes back to its solid look when transparency effects are off, or when you use a contrast theme, energy saver or Remote Desktop.
+
+![Orbit's solid look above its liquid glass look, over light, dark and busy backgrounds](docs/images/liquid-glass.png)
+
 ## Privacy
 
 Orbit has no account, analytics or server of its own. These features are off until you turn them on:
