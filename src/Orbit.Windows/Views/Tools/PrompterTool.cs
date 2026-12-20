@@ -43,7 +43,7 @@ internal sealed class PrompterTool : IslandView
         canvas.Children.Add(_script);
         canvas.SizeChanged += (_, _) => { _script.Width = canvas.ActualWidth; Measure(); };
         _script.SizeChanged += (_, _) => Measure();
-        _stage = new UserControl { Content = canvas, IsTabStop = true, FocusVisualStyle = Ui.Style("FocusRing") };
+        _stage = new UserControl { Content = canvas, Focusable = true, IsTabStop = true, FocusVisualStyle = Ui.Style("FocusRing") };
         AutomationProperties.SetName(_stage, "Script");
         AutomationProperties.SetHelpText(_stage, "Space reads or pauses. Up and Down move a line. Left and Right change the speed. Home goes back to the top.");
         _stage.KeyDown += OnKey;

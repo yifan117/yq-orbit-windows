@@ -194,6 +194,7 @@ public sealed class ToolViewTests(OrbitFixture orbit) : IClassFixture<OrbitFixtu
             var script = All<TextBlock>(stage).First(t => t.Text.StartsWith("Line 1 "));
             double At() => -((TranslateTransform)script.RenderTransform).Y;
 
+            Assert.True(stage.Focusable); // Off by default for this kind of control, and without it none of these keys arrive.
             Press(stage, Key.Space);
             Assert.Equal("Pause", All<Button>(view).First().Content);
             Wait(1);
