@@ -14,6 +14,7 @@ public sealed class SettingsView : IslandView
     private readonly StackPanel _colours = new() { Orientation = Orientation.Horizontal };
     private readonly OrbitSwitch _startup;
     private readonly OrbitSwitch _clipboard;
+    private readonly TextBlock _glassNote = Ui.Text("", "Caption");
     private readonly TextBlock _shortcuts = Ui.Text("", "Caption");
 
     public SettingsView(IslandWindow island)
@@ -36,6 +37,13 @@ public sealed class SettingsView : IslandView
 
         var root = new StackPanel();
         root.Children.Add(Ui.Row(Ui.Text("Highlight colour"), _colours));
+        root.Children.Add(Switch("Liquid glass", Host.Settings.LiquidGlass, on =>
+        {
+            Host.Settings.LiquidGlass = on;
+            _island.UpdateGlass();
+            Refresh();
+        }));
+        root.Children.Add(_glassNote);
         root.Children.Add(Switch("Open Orbit on hover", Host.Settings.OpenOnHover, on => Host.Settings.OpenOnHover = on));
         root.Children.Add(_startup = Switch("Open Orbit when I sign in to Windows", StartupRegistration.IsEnabled(), StartupRegistration.Set));
         root.Children.Add(_clipboard = Switch("Remember copied text", Host.Settings.ClipboardHistory, Host.SetClipboardHistory));
@@ -69,6 +77,8 @@ public sealed class SettingsView : IslandView
 
     public override void Refresh()
     {
+        _glassNote.Text = _island.GlassNote;
+        _glassNote.Visibility = _glassNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         foreach (Button button in _colours.Children)
         {
             var dot = (Ellipse)button.Content;

@@ -13,6 +13,8 @@ public sealed class OrbitSettings
     public bool KeepDisplayOn { get; set; }
     public string Highlight { get; set; } = "Peach";
     public bool OpenOnHover { get; set; }
+    /// <summary>The see-through look. Orbit still looks solid when Windows or the PC rules it out.</summary>
+    public bool LiquidGlass { get; set; }
     /// <summary>False while docked at the top centre as a notch.</summary>
     public bool Floating { get; set; }
     /// <summary>The pill's centre and top edge in physical pixels, which also says which display it's on.</summary>

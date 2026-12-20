@@ -67,7 +67,7 @@ internal static partial class NativeMethods
 
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int width, int height, uint flags);
+    public static partial bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int width, int height, uint flags);
 
     public static Point Cursor() => GetCursorPos(out var point) ? point : default;
 
@@ -85,6 +85,25 @@ internal static partial class NativeMethods
         const uint noSize = 0x1, noZOrder = 0x4, noActivate = 0x10;
         SetWindowPos(window, IntPtr.Zero, x, y, 0, 0, noSize | noZOrder | noActivate);
     }
+
+    public const int WM_WINDOWPOSCHANGING = 0x0046;
+    public const int WM_WINDOWPOSCHANGED = 0x0047;
+    public const uint SWP_NOSIZE = 0x1;
+    public const uint SWP_NOMOVE = 0x2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct WindowPos
+    {
+        public IntPtr Window, After;
+        public int Left, Top, Width, Height;
+        public uint Flags;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr window, out Core.ScreenArea rect);
+
+    public static Core.ScreenArea Bounds(IntPtr window) => GetWindowRect(window, out var rect) ? rect : default;
 
     // Power requests show up by name in `powercfg /requests`, unlike SetThreadExecutionState.
     public const uint POWER_REQUEST_CONTEXT_VERSION = 0;

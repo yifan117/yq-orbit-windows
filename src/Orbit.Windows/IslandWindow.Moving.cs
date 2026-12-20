@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using Orbit.Core;
+using Orbit.Core.Motion;
 using Orbit.Windows.Platform;
 
 namespace Orbit.Windows;
@@ -12,7 +13,7 @@ namespace Orbit.Windows;
 /// </summary>
 public partial class IslandWindow
 {
-    private const double PillHeight = 32;
+    private const double PillHeight = IslandShape.PillHeight;
     private const double TallestPanel = 520;
 
     private bool _docked = true;
@@ -35,10 +36,9 @@ public partial class IslandWindow
         Shape();
     }
 
-    /// <summary>Square against the top edge when docked, rounded all the way round when floating.</summary>
+    /// <summary>What changes at once when docking. DrawSurface moves the corners.</summary>
     private void Shape()
     {
-        Resources["PillCorners"] = _docked ? new CornerRadius(0, 0, 14, 14) : new CornerRadius(PillHeight / 2);
         Resources["PanelCorners"] = _docked ? new CornerRadius(0, 0, 24, 24) : new CornerRadius(24);
         // A floating island can sit on something dark, so give it an edge.
         Resources["Edge"] = new Thickness(_docked ? 0 : 1);
@@ -47,19 +47,44 @@ public partial class IslandWindow
     private void Place()
     {
         if (PresentationSource.FromVisual(this) is not HwndSource source) return;
-        var area = Area();
-        var (width, height) = (Pixels(ActualWidth), Pixels(ActualHeight));
-        var (left, top) = _docked || _anchor is not { } anchor
-            ? IslandPlacement.Docked(width, area)
-            : IslandPlacement.Floating(anchor.X, anchor.Y, width, height, Pixels(PillHeight), IsExpanded && _opensUp, area);
+        var (left, top) = Placement(Pixels(ActualWidth), Pixels(ActualHeight));
         NativeMethods.MoveWindow(source.Handle, left, top);
+    }
+
+    /// <summary>Where a window of this size goes now, part of the way there while it glides.</summary>
+    private (int Left, int Top) Placement(int width, int height)
+    {
+        var (left, top) = Resting(width, height, _motion.Mounted && _opensUp);
+        var glide = _motion.Glide.Value;
+        if (glide >= 1) return (left, top);
+        // Glide by the centre, so opening or closing on the way doesn't pull it sideways.
+        return ((int)Math.Round(IslandShape.Mix(_glideFrom.CentreX - width / 2, left, glide)),
+            (int)Math.Round(IslandShape.Mix(_glideFrom.Top, top, glide)));
+    }
+
+    private (int Left, int Top) Resting(int width, int height, bool opensUp)
+    {
+        var area = Area();
+        return _docked || _anchor is not { } anchor
+            ? IslandPlacement.Docked(width, area)
+            : IslandPlacement.Floating(anchor.X, anchor.Y, width, height, Pixels(PillHeight), opensUp, area);
+    }
+
+    /// <summary>Docks or undocks, gliding from where the window is now.</summary>
+    private void SetDocked(bool docked)
+    {
+        if (PresentationSource.FromVisual(this) is HwndSource source) _glideFrom = NativeMethods.Bounds(source.Handle);
+        _docked = docked;
+        Shape();
+        _motion.Animated = Motion.Enabled;
+        _motion.SetDocked(docked);
+        Animate();
     }
 
     /// <summary>Settled once per opening, so switching tabs never flips the panel to the other side.</summary>
     private void ChooseDirection()
     {
         _opensUp = !_docked && _anchor is { } a && IslandPlacement.OpensUp(a.Y, Pixels(PillHeight), Pixels(TallestPanel), Area());
-        Panel.RenderTransformOrigin = new Point(0.5, _opensUp ? 1 : 0);
     }
 
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
@@ -71,8 +96,10 @@ public partial class IslandWindow
     private void OnGrab(object sender, MouseButtonEventArgs e)
     {
         _hoverOpen.Stop();
-        _press = NativeMethods.Cursor();
-        _grab = e.GetPosition(this);
+        if (!IsExpanded) FinishMotion(); // Take hold of the pill, not of a closing panel.
+        var press = NativeMethods.Cursor();
+        _press = press;
+        _grab = PointFromScreen(new Point(press.X, press.Y));
     }
 
     protected override void OnPreviewMouseMove(MouseEventArgs e)
@@ -97,17 +124,14 @@ public partial class IslandWindow
     {
         var area = NativeMethods.AreaAt(cursor);
         var (width, height) = (Pixels(ActualWidth), Pixels(ActualHeight));
-        var left = cursor.X - Pixels(_grab.X);
-        var top = cursor.Y - Pixels(_grab.Y);
+        // A shortcut can close the panel during a drag. Keep hold of what is left.
+        var left = cursor.X - Math.Min(Pixels(_grab.X), width);
+        var top = cursor.Y - Math.Min(Pixels(_grab.Y), height);
         var docked = IslandPlacement.Docks(left + width / 2, top, area, Scale);
         (left, top) = IslandPlacement.Keep(left, top, width, height, area);
         if (docked) _opensUp = false;
-        _anchor = (left + width / 2, IsExpanded && _opensUp ? top + height - Pixels(PillHeight) : top);
-        if (docked != _docked)
-        {
-            _docked = docked;
-            Shape();
-        }
+        _anchor = (left + width / 2, _motion.Mounted && _opensUp ? top + height - Pixels(PillHeight) : top);
+        if (docked != _docked) SetDocked(docked);
         Place();
     }
 
@@ -143,10 +167,8 @@ public partial class IslandWindow
     /// <summary>Puts the island back at the top centre of the display it's on.</summary>
     public void ReturnToTop()
     {
-        _docked = true;
         _opensUp = false;
-        Panel.RenderTransformOrigin = new Point(0.5, 0);
-        Shape();
+        SetDocked(true);
         Place();
         SavePosition();
     }

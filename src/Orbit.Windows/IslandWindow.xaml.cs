@@ -5,8 +5,6 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
-using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Orbit.Core;
@@ -82,6 +80,7 @@ public partial class IslandWindow : Window
         DragLeave += (_, _) => DropHint.Visibility = Visibility.Collapsed;
         Drop += OnDrop;
         SizeChanged += (_, _) => Place();
+        StartMotion();
         Loaded += (_, _) =>
         {
             // Windows creates the window at its usual minimum height, taller than the pill. Fit it again.
@@ -108,6 +107,9 @@ public partial class IslandWindow : Window
         var style = NativeMethods.GetWindowLongPtr(source.Handle, NativeMethods.GWL_EXSTYLE).ToInt64();
         style = (style | (long)NativeMethods.WS_EX_TOOLWINDOW) & ~(long)NativeMethods.WS_EX_APPWINDOW;
         NativeMethods.SetWindowLongPtr(source.Handle, NativeMethods.GWL_EXSTYLE, new IntPtr(style));
+
+        source.AddHook(OnWindowMessage);
+        UpdateGlass();
 
         App.Host.ClipboardWatcher.Attach(source);
         App.Host.ClipboardWatcher.SetEnabled(App.Host.Settings.ClipboardHistory);
@@ -140,15 +142,14 @@ public partial class IslandWindow : Window
     {
         var wasExpanded = IsExpanded;
         IsExpanded = true;
-        if (!wasExpanded) ChooseDirection();
+        if (!_motion.Mounted) ChooseDirection(); // Not when reopening part-way through a close.
         _openedByHover = false;
         Visibility = Visibility.Visible;
-        Pill.Visibility = Visibility.Collapsed;
-        Panel.Visibility = Visibility.Visible;
+        if (!wasExpanded) BeginOpening();
         var target = tab ?? _tab;
         if (_tabButtons[target].IsChecked != true) _tabButtons[target].IsChecked = true; // Shows the page.
         else if (!wasExpanded) Show(target);
-        if (!wasExpanded) Animate();
+        if (!wasExpanded) FinishLayout();
         if (activate) Activate();
     }
 
@@ -158,23 +159,13 @@ public partial class IslandWindow : Window
         IsExpanded = false;
         _openedByHover = false;
         (Page.Content as IslandView)?.Hidden();
-        Panel.Visibility = Visibility.Collapsed;
-        Pill.Visibility = Visibility.Visible;
+        BeginClosing();
         UpdateNow();
-    }
-
-    private void Animate()
-    {
-        if (!SystemParameters.ClientAreaAnimation) return; // Windows' "Animation effects" setting.
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var duration = TimeSpan.FromMilliseconds(160);
-        PanelScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.6, 1, duration) { EasingFunction = ease });
-        PanelScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.8, 1, duration) { EasingFunction = ease });
-        Panel.BeginAnimation(OpacityProperty, new DoubleAnimation(0.2, 1, duration));
     }
 
     private void Show(IslandTab tab)
     {
+        var forwards = Order(tab) > Order(_tab);
         _tab = tab;
         if (!_views.TryGetValue(tab, out var view))
         {
@@ -190,10 +181,15 @@ public partial class IslandWindow : Window
             };
             _views[tab] = view;
         }
-        if (!ReferenceEquals(Page.Content, view)) (Page.Content as IslandView)?.Hidden();
-        Page.Content = view;
+        if (!ReferenceEquals(Page.Content, view))
+        {
+            (Page.Content as IslandView)?.Hidden();
+            ChangePage(view, forwards);
+        }
         if (IsExpanded) view.Shown();
     }
+
+    private static int Order(IslandTab tab) => Array.FindIndex(TabItems, item => item.Tab == tab);
 
     private void OnTick()
     {
@@ -238,10 +234,16 @@ public partial class IslandWindow : Window
 
     private void OnPillEnter(object sender, MouseEventArgs e)
     {
+        ShowPillHover(true);
         if (App.Host.Settings.OpenOnHover) _hoverOpen.Start();
     }
 
-    private void OnPillLeave(object sender, MouseEventArgs e) => _hoverOpen.Stop();
+    private void OnPillLeave(object sender, MouseEventArgs e)
+    {
+        ShowPillHover(false);
+        _hoverOpen.Stop();
+    }
+
     private void OnCollapse(object sender, RoutedEventArgs e) => Collapse();
 
     private void OnMenu(object sender, RoutedEventArgs e)
@@ -308,6 +310,8 @@ public partial class IslandWindow : Window
     {
         base.OnClosing(e);
         (Page.Content as IslandView)?.Hidden();
+        StopMotion();
+        CloseGlass();
         SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
         SystemEvents.UserPreferenceChanged -= OnPreferenceChanged;
         App.Host.Changed -= UpdateNow;
