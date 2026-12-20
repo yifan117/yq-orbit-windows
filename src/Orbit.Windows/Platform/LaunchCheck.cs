@@ -50,7 +50,7 @@ internal static class LaunchCheck
     private static string NotAnApp(string name) => $"{name} leads to a script, document or folder. Orbit only opens apps.";
     private static string Unclear(string name) => $"Orbit couldn’t check what {name} opens, so it won’t open it.";
 
-    private static PathState Follow(string path, out string final)
+    internal static PathState Follow(string path, out string final)
     {
         var state = LaunchTarget.Follow(path, out final, Drive);
         if (state != PathState.Local) return state;
@@ -58,13 +58,21 @@ internal static class LaunchCheck
         const uint shareAll = 7, openExisting = 3, allowFolders = 0x02000000;
         using var file = CreateFile(final, 0, shareAll, IntPtr.Zero, openExisting, allowFolders, IntPtr.Zero);
         if (file.IsInvalid) return state;
+        if (RealPath(file) is not { } real) return state; // Some virtual disks can't say. The links were still followed.
+        if (LaunchTarget.IsNetwork(real)) return PathState.Network;
+        final = real;
+        return state;
+    }
+
+    /// <summary>Where an open file or folder really is, or null when it has no drive letter or network path.</summary>
+    internal static string? RealPath(SafeFileHandle file)
+    {
         var text = new char[2048];
         var length = GetFinalPathNameByHandle(file, text, text.Length, 0);
-        if (length <= 0 || length >= text.Length) return state; // Some virtual disks can't say. The links were still followed.
+        if (length >= text.Length) length = GetFinalPathNameByHandle(file, text = new char[length + 1], text.Length, 0);
+        if (length <= 0 || length >= text.Length) return null;
         var real = new string(text, 0, length);
-        if (LaunchTarget.IsNetwork(real)) return PathState.Network;
-        if (real.Length > 6 && real[5] == ':') final = real[4..];
-        return state;
+        return real.Length > 6 && real[5] == ':' ? real[4..] : LaunchTarget.IsNetwork(real) ? real : null;
     }
 
     /// <summary>The path a drive letter stands for when SUBST made it, "\\" when it's on another computer, or null.</summary>
