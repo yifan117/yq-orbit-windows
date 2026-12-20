@@ -11,8 +11,8 @@ public sealed class UpdateState
     public string? SkippedVersion { get; set; }
     /// <summary>The newest version seen with a good signature. Older signed updates are refused after this.</summary>
     public string? HighestSigned { get; set; }
-    /// <summary>The last version whose installer was started. If Orbit is still older, it did not finish.</summary>
-    public string? AttemptedVersion { get; set; }
+    /// <summary>A version Orbit won't install by itself: the user said not to, it was refused, or its installer was already started once.</summary>
+    public string? HeldVersion { get; set; }
     public string? AvailableVersion { get; set; }
     public string? AvailableNotes { get; set; }
     public bool AvailableInstaller { get; set; }

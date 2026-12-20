@@ -16,6 +16,7 @@ public sealed class Updater
     private readonly IReadOnlyList<string> _keys;
     private readonly string _statePath;
     private readonly string _folder;
+    private readonly object _saving = new();
     private DateTimeOffset? _retryAt;
     private DateTimeOffset? _limitedUntil;
 
@@ -32,6 +33,8 @@ public sealed class Updater
     public UpdateState State { get; }
     public AvailableUpdate? Available { get; private set; }
     public bool IsSkipped => Available is { } update && State.SkippedVersion == update.Version.ToString();
+    /// <summary>Orbit should leave this version until the user asks for it.</summary>
+    public bool IsHeld => Available is { } update && State.HeldVersion == update.Version.ToString();
     /// <summary>False until the owner's public key is built into the app.</summary>
     public bool CanVerify => _keys.Count > 0;
 
@@ -49,6 +52,7 @@ public sealed class Updater
     {
         // Keep to GitHub's limit even if the user presses the button again.
         if (_limitedUntil > _clock.Now) return CheckOutcome.RateLimited;
+        _retryAt = _clock.Now + RetryAfterFailure; // Set first, so no kind of failure can repeat quickly.
         try
         {
             var found = ReleaseFeed.Newest(await _source.ReleasesAsync(cancel).ConfigureAwait(false), Current);
@@ -61,12 +65,11 @@ public sealed class Updater
         }
         catch (RateLimitedException e)
         {
-            _limitedUntil = e.Until;
+            (_retryAt, _limitedUntil) = (null, e.Until);
             return CheckOutcome.RateLimited;
         }
         catch (Exception e) when (e is HttpRequestException or JsonException or UpdateException)
         {
-            _retryAt = _clock.Now + RetryAfterFailure;
             return e is HttpRequestException { StatusCode: null } ? CheckOutcome.Offline : CheckOutcome.Failed;
         }
     }
@@ -77,10 +80,10 @@ public sealed class Updater
         Save();
     }
 
-    /// <summary>Remembers that an installer was started, so one that fails isn't repeated without the user asking.</summary>
-    public void RecordAttempt(SemVersion version)
+    /// <summary>Stops Orbit installing a version by itself, or with null allows it again. The user can always install it.</summary>
+    public void Hold(SemVersion? version)
     {
-        State.AttemptedVersion = version.ToString();
+        State.HeldVersion = version?.ToString();
         Save();
     }
 
@@ -91,6 +94,17 @@ public sealed class Updater
     public async Task<PreparedUpdate> PrepareAsync(AvailableUpdate update, Version windows, IProgress<double>? progress, CancellationToken cancel)
     {
         if (!CanVerify) throw new UpdateException("This copy of Orbit can’t check who made an update. Download it from the release page.");
+        if (_limitedUntil is { } limit && limit > _clock.Now) throw new RateLimitedException(limit);
+        try { return await DownloadAsync(update, windows, progress, cancel).ConfigureAwait(false); }
+        catch (RateLimitedException e)
+        {
+            _limitedUntil = e.Until;
+            throw;
+        }
+    }
+
+    private async Task<PreparedUpdate> DownloadAsync(AvailableUpdate update, Version windows, IProgress<double>? progress, CancellationToken cancel)
+    {
         var bytes = await _source.AssetAsync(update.Version, UpdateManifest.FileName, UpdateManifest.MaxBytes, cancel).ConfigureAwait(false);
         var signature = await _source.AssetAsync(update.Version, UpdateManifest.SignatureName, UpdateManifest.MaxSignatureBytes, cancel).ConfigureAwait(false);
         var manifest = UpdateManifest.Verify(bytes, signature, _keys);
@@ -134,7 +148,8 @@ public sealed class Updater
     private void Save()
     {
         // Being unable to remember a check must not stop it.
-        try { State.Save(_statePath); }
+        // A check can finish while the user skips a version, so take turns with the file.
+        try { lock (_saving) State.Save(_statePath); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 }

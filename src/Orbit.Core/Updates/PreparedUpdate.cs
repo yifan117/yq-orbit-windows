@@ -1,4 +1,6 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using Microsoft.Win32.SafeHandles;
 
 namespace Orbit.Core.Updates;
 
@@ -13,8 +15,9 @@ public sealed class PreparedUpdate
     public string FilePath { get; }
 
     /// <summary>
-    /// Checks the file again and calls <paramref name="start"/> while still holding it open. Windows won't let anything
-    /// change, replace or move a file that is open this way, so what starts is exactly what was checked.
+    /// Checks the file again and calls <paramref name="start"/> with its real path while still holding it open. Windows
+    /// won't let anything change or replace a file that is open this way, or rename the folders above it. Links are
+    /// resolved from the open file, so pointing one elsewhere doesn't change what starts.
     /// </summary>
     public void Launch(Action<string> start)
     {
@@ -22,17 +25,34 @@ public sealed class PreparedUpdate
         {
             using var file = new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
             // A library placed beside the installer could be loaded by it.
-            var alone = Directory.GetFileSystemEntries(Path.GetDirectoryName(FilePath)!).Length == 1
-                && !File.GetAttributes(FilePath).HasFlag(FileAttributes.ReparsePoint);
+            var path = RealPath(file.SafeFileHandle) ?? FilePath;
+            var alone = Directory.GetFileSystemEntries(Path.GetDirectoryName(path)!).Length == 1
+                && Path.GetFileName(path) == UpdateManifest.InstallerName;
             if (!alone || file.Length != _manifest.Size || Convert.ToHexString(SHA256.HashData(file)).ToLowerInvariant() != _manifest.Sha256)
                 throw new UpdateException("The update changed after it was downloaded, so it wasn’t installed.");
-            start(FilePath);
+            start(path);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             throw new UpdateException("Orbit couldn’t open the update it downloaded. Download it again.", e);
         }
     }
+
+    /// <summary>Where Windows says an open file is, with every link followed. Null on other systems, which only run the tests.</summary>
+    private static string? RealPath(SafeFileHandle file)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        var buffer = new char[1024];
+        var length = GetFinalPathNameByHandle(file, buffer, buffer.Length, 0);
+        // Reads \\?\C:\folder\file. Anything else, such as a network share, isn't where Orbit put it.
+        if (length is < 7 or >= 1024 || !new string(buffer, 0, 4).Equals(@"\\?\", StringComparison.Ordinal) || buffer[5] != ':')
+            throw new UpdateException("Orbit’s update folder has been redirected, so nothing was installed.");
+        return new string(buffer, 4, length - 4);
+    }
+
+    [DllImport("kernel32.dll", EntryPoint = "GetFinalPathNameByHandleW", CharSet = CharSet.Unicode, SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int GetFinalPathNameByHandle(SafeFileHandle file, [Out] char[] path, int length, int flags);
 
     public void Delete() => UpdateFolder.Delete(Path.GetDirectoryName(FilePath)!);
 }

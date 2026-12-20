@@ -12,6 +12,25 @@ namespace Orbit.Windows.Platform;
 
 public enum UpdatePhase { Idle, Checking, Downloading, Ready, Starting }
 
+/// <summary>What an <see cref="UpdateService"/> works with, so tests can use a local server and never start a real installer.</summary>
+internal sealed record UpdateParts(UpdateSource Source, IReadOnlyList<string> Keys, bool IsInstalled, bool IsElevated, string DataFolder,
+    string Downloads, IClock Clock, Action<ProcessStartInfo> Start)
+{
+    public static UpdateParts Real(OrbitSettings settings)
+    {
+        var data = Path.GetDirectoryName(settings.Path ?? OrbitSettings.DefaultPath)!;
+        // Installers are large, so they stay out of the roaming settings folder.
+        var local = Environment.GetEnvironmentVariable("ORBIT_DATA_DIR") is { Length: > 0 } ? data
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YQ Software Solutions", "Orbit");
+        var parts = new UpdateParts(new UpdateSource(SystemClock.Instance), UpdateKeys.Production, InstalledCopy.IsInstalled, Environment.IsPrivilegedProcess,
+            data, Path.Combine(local, "Updates"), SystemClock.Instance, start => Process.Start(start)?.Dispose());
+#if DEBUG
+        if (UpdateTestServer.FromEnvironment() is { } test) return parts with { Source = test.Source, Keys = test.Keys, IsInstalled = test.Installed };
+#endif
+        return parts;
+    }
+}
+
 /// <summary>Runs update checks when the user wants them, and hands a verified installer over. Use it from the window's thread.</summary>
 public sealed class UpdateService : IDisposable
 {
@@ -21,24 +40,20 @@ public sealed class UpdateService : IDisposable
 
     private readonly OrbitSettings _settings;
     private readonly Action _save;
-    private readonly UpdateSource _source;
+    private readonly UpdateParts _parts;
     private readonly Updater _updater;
     private readonly DispatcherTimer _timer;
     private readonly CancellationTokenSource _closing = new();
     private CancellationTokenSource? _download;
     private PreparedUpdate? _prepared;
+    private DateTimeOffset _nextAutomatic;
 
-    public UpdateService(Dispatcher dispatcher, OrbitSettings settings, Action save)
+    public UpdateService(Dispatcher dispatcher, OrbitSettings settings, Action save) : this(dispatcher, settings, save, UpdateParts.Real(settings)) { }
+
+    internal UpdateService(Dispatcher dispatcher, OrbitSettings settings, Action save, UpdateParts parts)
     {
-        (_settings, _save) = (settings, save);
-        var keys = UpdateKeys.Production;
-        IsInstalled = InstalledCopy.IsInstalled;
-        _source = new UpdateSource(SystemClock.Instance);
-#if DEBUG
-        if (UpdateTestServer.FromEnvironment() is { } test) (_source, keys, IsInstalled) = (test.Source, test.Keys, test.Installed);
-#endif
-        var data = Path.GetDirectoryName(settings.Path ?? OrbitSettings.DefaultPath)!;
-        _updater = new Updater(ReadVersion(), _source, SystemClock.Instance, keys, Path.Combine(data, "updates.json"), DownloadFolder(data));
+        (_settings, _save, _parts) = (settings, save, parts);
+        _updater = new Updater(ReadVersion(), parts.Source, parts.Clock, parts.Keys, Path.Combine(parts.DataFolder, "updates.json"), parts.Downloads);
         _timer = new DispatcherTimer(DispatcherPriority.Background, dispatcher);
         _timer.Tick += async (_, _) => await OnTimerAsync();
     }
@@ -46,7 +61,7 @@ public sealed class UpdateService : IDisposable
     /// <summary>Raised when anything below changes.</summary>
     public event Action? Changed;
 
-    public bool IsInstalled { get; }
+    public bool IsInstalled => _parts.IsInstalled;
     public AvailableUpdate? Available => _updater.Available;
     public bool IsSkipped => _updater.IsSkipped;
     /// <summary>There is a newer version that the user hasn't skipped.</summary>
@@ -59,7 +74,7 @@ public sealed class UpdateService : IDisposable
     public string? Problem { get; private set; }
     public bool WillInstallOnQuit { get; private set; }
     /// <summary>Whether this copy can install updates itself. Not when run as administrator, because other apps can write to its folders.</summary>
-    public bool CanInstallUpdates => IsInstalled && _updater.CanVerify && !Environment.IsPrivilegedProcess;
+    public bool CanInstallUpdates => IsInstalled && _updater.CanVerify && !_parts.IsElevated;
     public bool CanInstall => CanInstallUpdates && Available is { HasInstaller: true };
 
     private static SemVersion ReadVersion()
@@ -67,11 +82,6 @@ public sealed class UpdateService : IDisposable
         var text = typeof(UpdateService).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         return SemVersion.TryParse(text, out var version) ? version : throw new InvalidOperationException($"{text} isn't a SemVer version.");
     }
-
-    /// <summary>Installers are large, so they stay out of the roaming settings folder.</summary>
-    private static string DownloadFolder(string data) => Path.Combine(
-        Environment.GetEnvironmentVariable("ORBIT_DATA_DIR") is { Length: > 0 } ? data
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YQ Software Solutions", "Orbit"), "Updates");
 
     /// <summary>Starts daily checks if the user chose them. Otherwise nothing runs.</summary>
     public void Start()
@@ -90,18 +100,22 @@ public sealed class UpdateService : IDisposable
         _timer.Start();
     }
 
-    private async Task OnTimerAsync()
+    internal async Task OnTimerAsync()
     {
         _timer.Stop();
         if (_updater.UntilNextCheck() == TimeSpan.Zero) await CheckAsync(quiet: true);
-        // A failed install isn't downloaded again every day. The user can still try it.
-        if (_settings.InstallUpdatesOnQuit && HasNews && _updater.State.AttemptedVersion != Available!.Version.ToString())
+        if (MayInstallByItself && Phase == UpdatePhase.Idle && _parts.Clock.Now >= _nextAutomatic)
         {
+            _nextAutomatic = _parts.Clock.Now + TimeSpan.FromDays(1); // A download that stops isn't repeated every hour.
             await DownloadAsync(quiet: true);
-            if (Phase == UpdatePhase.Ready && _settings.InstallUpdatesOnQuit) InstallOnQuit(true);
         }
+        // Check again, because the user may have changed their mind during the download.
+        if (MayInstallByItself && Phase == UpdatePhase.Ready && !WillInstallOnQuit) Arm(true);
         Schedule(TimeSpan.FromMinutes(1));
     }
+
+    /// <summary>The user wants automatic installs, and hasn't skipped, cancelled or turned down this version.</summary>
+    private bool MayInstallByItself => _settings.InstallUpdatesOnQuit && HasNews && !_updater.IsHeld;
 
     public async Task CheckNowAsync()
     {
@@ -142,7 +156,12 @@ public sealed class UpdateService : IDisposable
     public void SetInstallOnQuit(bool on)
     {
         _settings.InstallUpdatesOnQuit = on;
-        if (on) _settings.CheckForUpdates = true;
+        if (on)
+        {
+            _settings.CheckForUpdates = true;
+            _nextAutomatic = default;
+            _updater.Hold(null); // Asking for it again includes a version turned down earlier.
+        }
         WillInstallOnQuit = on && _prepared is not null;
         _save();
         Schedule(TimeSpan.FromSeconds(1));
@@ -155,11 +174,8 @@ public sealed class UpdateService : IDisposable
         if (skip)
         {
             _download?.Cancel();
-            if (Phase == UpdatePhase.Ready)
-            {
-                Discard();
-                Phase = UpdatePhase.Idle;
-            }
+            Discard(); // Also while a check runs, when an earlier download can be waiting for Orbit to quit.
+            if (Phase == UpdatePhase.Ready) Phase = UpdatePhase.Idle;
         }
         Changed?.Invoke();
     }
@@ -176,7 +192,11 @@ public sealed class UpdateService : IDisposable
         string? problem = null;
         try { _prepared = await Task.Run(() => _updater.PrepareAsync(update, Environment.OSVersion.Version, new Percent(this), cancel.Token)); }
         catch (OperationCanceledException) { }
-        catch (UpdateException e) { problem = e.Message; }
+        catch (UpdateException e)
+        {
+            problem = e.Message;
+            _updater.Hold(update.Version); // It would be refused again.
+        }
         catch (RateLimitedException) { problem = LimitedMessage; }
         catch (HttpRequestException) { problem = "The download stopped. Check your connection and try again."; }
         catch (Exception e) { ErrorLog.Write(e); problem = "Orbit couldn’t download the update."; }
@@ -204,10 +224,21 @@ public sealed class UpdateService : IDisposable
         }
     }
 
-    public void CancelDownload() => _download?.Cancel();
+    public void CancelDownload()
+    {
+        if (_download is null) return;
+        _download.Cancel();
+        _updater.Hold(Available?.Version);
+    }
 
-    /// <summary>Chooses whether the update that is ready goes in when Orbit quits.</summary>
+    /// <summary>The user chooses whether the update that is ready goes in when Orbit quits. Saying no lasts for this version.</summary>
     public void InstallOnQuit(bool on)
+    {
+        _updater.Hold(on ? null : Available?.Version);
+        Arm(on);
+    }
+
+    private void Arm(bool on)
     {
         WillInstallOnQuit = on && _prepared is not null;
         Changed?.Invoke();
@@ -241,7 +272,7 @@ public sealed class UpdateService : IDisposable
     {
         try
         {
-            _updater.RecordAttempt(update.Version);
+            _updater.Hold(update.Version); // If it fails, it isn't repeated unless the user asks.
             update.Launch(path =>
             {
                 var start = new ProcessStartInfo(path)
@@ -251,7 +282,7 @@ public sealed class UpdateService : IDisposable
                     ArgumentList = { "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" },
                 };
                 if (reopen) start.ArgumentList.Add("/RELAUNCH");
-                using var process = Process.Start(start);
+                _parts.Start(start);
             });
             return null;
         }
@@ -280,6 +311,6 @@ public sealed class UpdateService : IDisposable
     {
         _timer.Stop();
         _closing.Cancel();
-        _source.Dispose();
+        _parts.Source.Dispose();
     }
 }

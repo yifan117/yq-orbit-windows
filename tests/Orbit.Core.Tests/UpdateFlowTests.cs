@@ -241,6 +241,70 @@ public sealed class UpdateFlowTests : IDisposable
         await RefusedAsync();
     }
 
+    [Theory]
+    [InlineData("//[bad"), InlineData("//"), InlineData("https://["), InlineData("https://github.com:99999/x"), InlineData("https://a..b/x")]
+    public async Task AMalformedRedirectIsAFailureThatWaits(string target)
+    {
+        _server.Replies[UpdateServer.Feed] = new(302, [], Headers: ("Location", target));
+        var updater = Updater();
+        Assert.Equal(CheckOutcome.Failed, await updater.CheckAsync(default));
+        Assert.Equal(TimeSpan.FromHours(1), updater.UntilNextCheck());
+    }
+
+    [Fact]
+    public async Task AReplyThatTricklesInIsCutOff()
+    {
+        _server.Replies[UpdateServer.Feed] = new(200, new byte[10_000], Drip: true);
+        Assert.Equal(CheckOutcome.Offline, await Updater().CheckAsync(default).WaitAsync(TimeSpan.FromSeconds(30)));
+    }
+
+    [Fact]
+    public async Task ALimitOnDownloadsIsKeptToo()
+    {
+        _server.Publish("0.1.0-beta.2", _installer, _key);
+        _server.Replies[$"{UpdateServer.AssetHost}/0.1.0-beta.2/{UpdateManifest.InstallerName}?sig=1"] = new(429, [], Headers: ("Retry-After", "7200"));
+        var updater = Updater();
+        await Assert.ThrowsAsync<RateLimitedException>(() => PrepareAsync(updater));
+        var requests = _server.Requests.Count;
+        await Assert.ThrowsAsync<RateLimitedException>(() => updater.PrepareAsync(updater.Available!, Windows10, null, default));
+        Assert.Equal(requests, _server.Requests.Count);
+        NothingLeft();
+    }
+
+    [Fact]
+    public async Task RedirectingTheFolderDuringALaunchChangesNothing()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        _server.Publish("0.1.0-beta.2", _installer, _key);
+        var prepared = await PrepareAsync();
+        var (real, other) = (Downloads + "-real", Downloads + "-other");
+        Directory.Move(Downloads, real);
+        var copy = Path.Combine(other, Path.GetRelativePath(Downloads, prepared.FilePath));
+        Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+        File.WriteAllText(copy, "evil");
+        Junction(Downloads, real);
+        byte[]? started = null;
+        prepared.Launch(path =>
+        {
+            Directory.Delete(Downloads);
+            Junction(Downloads, other);
+            Assert.Equal("evil", File.ReadAllText(prepared.FilePath));
+            started = File.ReadAllBytes(path);
+        });
+        Directory.Delete(Downloads);
+        Assert.Equal(_installer, started);
+    }
+
+    private static void Junction(string from, string to)
+    {
+        using var make = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
+        {
+            ArgumentList = { "/d", "/c", "mklink", "/J", from, to }, UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true,
+        })!;
+        make.WaitForExit();
+        Assert.Equal(0, make.ExitCode);
+    }
+
     [Fact]
     public async Task EndlessRedirectsStop()
     {
@@ -249,6 +313,60 @@ public sealed class UpdateFlowTests : IDisposable
         _server.Replies[address] = new(302, [], Headers: ("Location", "https://" + address));
         await Assert.ThrowsAsync<HttpRequestException>(() => PrepareAsync());
         NothingLeft();
+        Assert.Equal(5, _server.Requests.Count); // The check, then the first address and three redirects.
+    }
+
+    [Theory]
+    [InlineData(false), InlineData(true)]
+    public async Task AGoodListThatIsTooBigIsRefused(bool noLength)
+    {
+        _server.Publish("0.1.0-beta.2", _installer, _key);
+        var list = _server.Replies[UpdateServer.Feed].Body;
+        _server.Replies[UpdateServer.Feed] = new(200, [.. list, .. Enumerable.Repeat((byte)' ', 5 * 1024 * 1024)], NoLength: noLength);
+        Assert.Equal(CheckOutcome.Failed, await Updater().CheckAsync(default));
+    }
+
+    [Theory]
+    [InlineData(-1), InlineData(1)]
+    public async Task TheSizeIsCheckedWhenTheServerDoesNotGiveIt(int difference)
+    {
+        _server.Publish("0.1.0-beta.2", _installer, _key, m => m with { Size = m.Size + difference });
+        var address = $"{UpdateServer.AssetHost}/0.1.0-beta.2/{UpdateManifest.InstallerName}?sig=1";
+        _server.Replies[address] = _server.Replies[address] with { NoLength = true };
+        await RefusedAsync();
+    }
+
+    [Fact]
+    public async Task ADownloadThatNeverAnswersIsGivenUp()
+    {
+        _server.Publish("0.1.0-beta.2", _installer, _key);
+        _server.Replies[$"{UpdateServer.AssetHost}/0.1.0-beta.2/{UpdateManifest.InstallerName}?sig=1"] = new(200, _installer, Silent: true);
+        await Assert.ThrowsAsync<HttpRequestException>(() => PrepareAsync().WaitAsync(TimeSpan.FromSeconds(30)));
+        NothingLeft();
+    }
+
+    [Fact]
+    public async Task LinkedFoldersAreNeverUsedOrCleaned()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        _server.Publish("0.1.0-beta.2", _installer, _key);
+        var name = Guid.NewGuid().ToString("N");
+        var elsewhere = Path.Combine(_folder, "elsewhere");
+        var file = Path.Combine(Directory.CreateDirectory(Path.Combine(elsewhere, name)).FullName, UpdateManifest.InstallerName);
+        File.WriteAllText(file, "keep");
+
+        Junction(Downloads, elsewhere); // The whole folder points elsewhere.
+        Updater().CleanDownloads();
+        await Assert.ThrowsAsync<UpdateException>(() => PrepareAsync());
+        Assert.Equal([file], Directory.GetFiles(elsewhere, "*", SearchOption.AllDirectories));
+        Directory.Delete(Downloads);
+
+        Directory.CreateDirectory(Downloads); // One download folder does.
+        var link = Path.Combine(Downloads, name);
+        Junction(link, Path.GetDirectoryName(file)!);
+        Updater().CleanDownloads();
+        Assert.True(File.Exists(file));
+        Directory.Delete(link);
     }
 
     [Fact]
@@ -338,6 +456,8 @@ public sealed class UpdateFlowTests : IDisposable
             File.WriteAllText(StatePath, text);
             Assert.Null(Updater().Available);
         }
+        File.WriteAllText(StatePath, """{"AvailableVersion":"0.2.0"}""" + new string(' ', 200_000));
+        Assert.Null(Updater().Available);
         File.WriteAllText(StatePath, """{"AvailableVersion":"../../x","LastChecked":"2999-01-01T00:00:00Z"}""");
         Assert.Null(Updater().Available);
         Assert.Equal(TimeSpan.Zero, Updater().UntilNextCheck());

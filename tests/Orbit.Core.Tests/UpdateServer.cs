@@ -17,7 +17,7 @@ namespace Orbit.Core.Tests;
 /// </summary>
 internal sealed class UpdateServer : IDisposable
 {
-    internal sealed record Reply(int Status, byte[] Body, int? CutAfter = null, bool Stall = false, params (string Name, string Value)[] Headers);
+    internal sealed record Reply(int Status, byte[] Body, int? CutAfter = null, bool Stall = false, bool Drip = false, bool NoLength = false, bool Silent = false, params (string Name, string Value)[] Headers);
 
     public const string Feed = "api.github.com/repos/yifan117/yq-orbit-windows/releases?per_page=30";
     public const string AssetHost = "release-assets.githubusercontent.com";
@@ -113,9 +113,15 @@ internal sealed class UpdateServer : IDisposable
                 Requests.Enqueue(text);
                 var host = text.Split("\r\n").Single(l => l.StartsWith("Host: ", StringComparison.OrdinalIgnoreCase))[6..];
                 var reply = Replies.GetValueOrDefault(host + text.Split(' ')[1], new(404, []));
-                var head = $"HTTP/1.1 {reply.Status} Test\r\nContent-Length: {reply.Body.Length}\r\nConnection: close\r\n"
+                if (reply.Silent) await Task.Delay(Timeout.Infinite, _stop.Token);
+                var head = $"HTTP/1.1 {reply.Status} Test\r\n" + (reply.NoLength ? "" : $"Content-Length: {reply.Body.Length}\r\n") + "Connection: close\r\n"
                     + string.Concat(reply.Headers.Select(h => $"{h.Name}: {h.Value}\r\n")) + "\r\n";
                 await tls.WriteAsync(Encoding.ASCII.GetBytes(head), _stop.Token);
+                for (var i = 0; reply.Drip && i < reply.Body.Length; i++)
+                {
+                    await tls.WriteAsync(reply.Body.AsMemory(i, 1), _stop.Token);
+                    await Task.Delay(100, _stop.Token);
+                }
                 await tls.WriteAsync(reply.Body.AsMemory(0, reply.CutAfter ?? reply.Body.Length), _stop.Token);
                 await tls.FlushAsync(_stop.Token);
                 if (reply.Stall) await Task.Delay(Timeout.Infinite, _stop.Token);

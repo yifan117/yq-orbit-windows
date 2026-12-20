@@ -8,5 +8,6 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Orbit.Core.Tests" />
     <InternalsVisibleTo Include="Orbit" />
+    <InternalsVisibleTo Include="Orbit.Windows.Tests" />
   </ItemGroup>
 </Project>

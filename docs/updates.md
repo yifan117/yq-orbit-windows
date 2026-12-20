@@ -9,6 +9,8 @@ How Orbit for Windows finds and installs updates, and what the owner does to pub
 - **Portable copies** link to the release page. They never download anything themselves.
 - **Installed copies** can download the installer and run it, either straight away or when Orbit quits. An installed copy is one running from the folder that Orbit's installer recorded for this user.
 
+Automatic installs leave a version alone once the user skips it, cancels it or turns it down, or once it is refused or its installer has run. The user can still choose to install it. An automatic download that stops for any other reason waits a day.
+
 **Installing stays off until a public key is built into the app.** Until then installed copies link to the release page too.
 
 ## Why an update can be trusted
@@ -21,7 +23,7 @@ Orbit refuses an update if:
 - it isn't newer than this copy, or is older than the newest signed update this PC has seen
 - it needs a newer Windows
 - a download address isn't HTTPS on one of GitHub's expected hosts, or a file is larger than the signed size
-- the file changed after the download, or another file was put beside it. Orbit checks again and holds the file open while it starts, so it can't be swapped in between
+- the file changed after the download, or another file was put beside it. Orbit checks again, holds the file open while it starts, and starts it from its real location, so it can't be swapped in between
 - Orbit is running as administrator, because other programs can write to the folders it uses
 
 **What this doesn't cover:** someone who controls GitHub's replies can hide a new release. Someone who already runs programs as the same Windows user can change Orbit itself. A signature says who made a file, not that it has no mistakes.

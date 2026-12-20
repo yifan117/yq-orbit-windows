@@ -18,6 +18,7 @@ public sealed class UpdateSource : IDisposable
     private const string ReleasesUrl = "https://api.github.com/repos/yifan117/yq-orbit-windows/releases?per_page=30";
     private const int MaxFeedBytes = 4 * 1024 * 1024;
     private const int MaxRedirects = 3;
+    private static readonly TimeSpan LongestDownload = TimeSpan.FromHours(6);
 
     private static readonly string[] FeedHosts = ["api.github.com"];
     private static readonly string[] DownloadHosts = ["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"];
@@ -54,15 +55,26 @@ public sealed class UpdateSource : IDisposable
 
     /// <summary>Copies a release file of exactly <paramref name="size"/> bytes.</summary>
     public Task DownloadAsync(SemVersion version, string name, long size, Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask> write,
-        CancellationToken cancel) => FetchAsync(AssetUri(version, name), DownloadHosts, size, exact: true, write, cancel);
+        CancellationToken cancel) =>
+        WithinAsync(LongestDownload, token => FetchAsync(AssetUri(version, name), DownloadHosts, size, exact: true, write, token), cancel);
 
     private static Uri AssetUri(SemVersion version, string name) => new($"{Repository}/releases/download/v{version}/{name}");
 
     private async Task<byte[]> ReadAsync(Uri uri, string[] hosts, int maxBytes, CancellationToken cancel)
     {
         using var buffer = new MemoryStream();
-        await FetchAsync(uri, hosts, maxBytes, exact: false, (bytes, _) => { buffer.Write(bytes.Span); return default; }, cancel).ConfigureAwait(false);
+        await WithinAsync(_stall * 2, token => FetchAsync(uri, hosts, maxBytes, exact: false,
+            (bytes, _) => { buffer.Write(bytes.Span); return default; }, token), cancel).ConfigureAwait(false);
         return buffer.ToArray();
+    }
+
+    /// <summary>Ends a reply that keeps arriving a little at a time.</summary>
+    private static async Task WithinAsync(TimeSpan limit, Func<CancellationToken, Task> fetch, CancellationToken cancel)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        deadline.CancelAfter(limit);
+        try { await fetch(deadline.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException e) when (!cancel.IsCancellationRequested) { throw new HttpRequestException("The reply took too long.", e); }
     }
 
     private async Task FetchAsync(Uri uri, string[] hosts, long limit, bool exact, Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask> write,
@@ -106,14 +118,15 @@ public sealed class UpdateSource : IDisposable
     {
         for (var redirects = 0; ; redirects++)
         {
-            if (!IsAllowed(uri, hosts)) throw new UpdateException("The update came from an unexpected address, so Orbit ignored it.");
+            if (!IsAllowed(uri, hosts)) throw Unexpected();
             var response = await _http.Value.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancel).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.OK) return response;
             using (response)
             {
                 if ((int)response.StatusCode is 301 or 302 or 303 or 307 or 308 && response.Headers.Location is { } next && redirects < MaxRedirects)
                 {
-                    uri = new Uri(uri, next);
+                    if (!Uri.TryCreate(uri, next, out var target)) throw Unexpected();
+                    uri = target;
                     continue;
                 }
                 if (LimitedUntil(response) is { } until) throw new RateLimitedException(until);
@@ -122,8 +135,10 @@ public sealed class UpdateSource : IDisposable
         }
     }
 
+    private static UpdateException Unexpected() => new("The update came from an unexpected address, so Orbit ignored it.");
+
     internal static bool IsAllowed(Uri uri, string[] hosts) =>
-        uri is { IsAbsoluteUri: true, Scheme: "https", IsDefaultPort: true, UserInfo: "" } && hosts.Contains(uri.IdnHost, StringComparer.Ordinal);
+        uri is { IsAbsoluteUri: true, Scheme: "https", IsDefaultPort: true, UserInfo: "" } && hosts.Contains(uri.Host, StringComparer.Ordinal);
 
     private DateTimeOffset? LimitedUntil(HttpResponseMessage response)
     {
