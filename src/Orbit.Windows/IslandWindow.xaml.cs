@@ -7,6 +7,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Orbit.Core;
@@ -212,7 +213,32 @@ public partial class IslandWindow : Window
         PillIcon.Text = glyph;
         PillText.Text = text;
         HeaderText.Text = text;
+        ShowUpdateDot(App.Host.Updates.HasNews);
         if (IsExpanded) (Page.Content as IslandView)?.Refresh();
+    }
+
+    private void ShowUpdateDot(bool show)
+    {
+        if (show == (PillDot.Visibility == Visibility.Visible)) return;
+        PillDot.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        AutomationProperties.SetHelpText(Pill, show ? "An Orbit update is available" : "");
+        var settings = _tabButtons[IslandTab.Settings];
+        settings.Content = null;
+        if (show)
+        {
+            var dot = new Ellipse { Width = 6, Height = 6 };
+            dot.SetResourceReference(Ellipse.FillProperty, "Accent");
+            settings.Content = dot;
+        }
+        settings.ToolTip = show ? "Settings, update available" : "Settings";
+        AutomationProperties.SetHelpText(settings, show ? "An Orbit update is available" : "");
+    }
+
+    /// <summary>Opens Settings at the notes for the newer version.</summary>
+    public void ReviewUpdate()
+    {
+        Expand(IslandTab.Settings);
+        (Page.Content as SettingsView)?.ShowReview();
     }
 
     /// <summary>One thing at a time: a timer first, then Awake, then music.</summary>
@@ -255,6 +281,7 @@ public partial class IslandWindow : Window
         }
         Item("Tools", () => Expand(IslandTab.Tools), "Ctrl+Alt+K");
         Item("Settings", () => Expand(IslandTab.Settings));
+        if (App.Host.Updates.HasNews) Item("Review update", ReviewUpdate);
         menu.Items.Add(new Separator());
         if (!_docked) Item("Return to the top", ReturnToTop);
         Item("Orbit website", () => Shell.Open("https://getorbitmac.com/"));
@@ -268,7 +295,9 @@ public partial class IslandWindow : Window
         base.OnKeyDown(e);
         if (e.Handled || e.Key != Key.Escape || !IsExpanded) return;
         e.Handled = true;
-        if (Page.Content is ToolsView { InTool: true } tools) tools.ShowGrid(); else Collapse();
+        if (Page.Content is ToolsView { InTool: true } tools) tools.ShowGrid();
+        else if (Page.Content is SettingsView { InReview: true } settings) settings.CloseReview();
+        else Collapse();
     }
 
     private void OnDrag(object sender, DragEventArgs e)
