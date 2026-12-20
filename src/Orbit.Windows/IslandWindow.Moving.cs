@@ -97,7 +97,7 @@ public partial class IslandWindow
     {
         _hoverOpen.Stop();
         if (!IsExpanded) FinishMotion(); // Take hold of the pill, not of a closing panel.
-        var press = NativeMethods.PressPoint(); // A quick flick has already moved the pointer on.
+        var press = NativeMethods.MessagePoint(); // A quick flick has already moved the pointer on.
         _press = press;
         _grab = PointFromScreen(new Point(press.X, press.Y));
     }
@@ -146,7 +146,11 @@ public partial class IslandWindow
     {
         base.OnPreviewMouseLeftButtonUp(e);
         _press = null;
-        if (_moving) e.Handled = true;
+        if (_moving)
+        {
+            MoveTo(NativeMethods.MessagePoint()); // The last moves of a quick drag can be skipped.
+            e.Handled = true;
+        }
         if (IsMouseCaptured) ReleaseMouseCapture();
     }
 

@@ -78,7 +78,7 @@ internal static partial class NativeMethods
     public static Point Cursor() => GetCursorPos(out var point) ? point : default;
 
     /// <summary>Where the pointer was when the message being handled was sent.</summary>
-    public static Point PressPoint()
+    public static Point MessagePoint()
     {
         var at = GetMessagePos();
         return new Point((short)(at & 0xFFFF), (short)(at >> 16));
