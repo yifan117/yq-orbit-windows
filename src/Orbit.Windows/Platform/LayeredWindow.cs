@@ -19,10 +19,13 @@ internal static class LayeredWindow
         var header = new BitmapHeader { Size = Marshal.SizeOf<BitmapHeader>(), Width = width, Height = -height, Planes = 1, BitCount = 32 };
         var bitmap = CreateDIBSection(IntPtr.Zero, ref header, 0, out var pixels, IntPtr.Zero, 0);
         if (bitmap == IntPtr.Zero) return false;
-        var context = CreateCompatibleDC(IntPtr.Zero);
-        var before = SelectObject(context, bitmap);
+        var (context, before) = (IntPtr.Zero, IntPtr.Zero);
         try
         {
+            context = CreateCompatibleDC(IntPtr.Zero);
+            if (context == IntPtr.Zero) return false;
+            before = SelectObject(context, bitmap);
+            if (before == IntPtr.Zero) return false;
             picture.CopyPixels(new System.Windows.Int32Rect(0, 0, width, height), pixels, width * height * 4, width * 4);
             var (place, size, source) = (new NativeMethods.Point(left, top), new NativeMethods.Point(width, height), default(NativeMethods.Point));
             var blend = new Blend { Alpha = 255, Format = 1 }; // Premultiplied alpha, as WPF draws it.
@@ -30,8 +33,8 @@ internal static class LayeredWindow
         }
         finally
         {
-            SelectObject(context, before);
-            DeleteDC(context);
+            if (before != IntPtr.Zero) SelectObject(context, before);
+            if (context != IntPtr.Zero) DeleteDC(context);
             DeleteObject(bitmap);
         }
     }

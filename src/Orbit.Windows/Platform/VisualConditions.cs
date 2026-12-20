@@ -18,17 +18,25 @@ internal sealed class VisualConditions : IDisposable
     public VisualConditions(Action changed)
     {
         _changed = changed;
-        _settings.AdvancedEffectsEnabledChanged += OnEffects;
-        PowerManager.EnergySaverStatusChanged += OnPower;
-        SystemParameters.StaticPropertyChanged += OnParameter;
-        SystemEvents.SessionSwitch += OnSession;
-        RenderCapability.TierChanged += OnTier;
+        try
+        {
+            _settings.AdvancedEffectsEnabledChanged += OnEffects;
+            PowerManager.EnergySaverStatusChanged += OnPower;
+            SystemParameters.StaticPropertyChanged += OnParameter;
+            SystemEvents.SessionSwitch += OnSession;
+            RenderCapability.TierChanged += OnTier;
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     public GlassConditions Now() => new(
         Supported: Environment.OSVersion.Version.Build >= GlassPolicy.FirstBuild,
         HighContrast: SystemParameters.HighContrast,
-        RemoteSession: SystemParameters.IsRemoteSession,
+        RemoteSession: NativeMethods.IsRemoteSession, // WPF's own property keeps its first answer.
         HardwareRendering: RenderCapability.Tier >> 16 > 0,
         EnergySaver: PowerManager.EnergySaverStatus == EnergySaverStatus.On,
         TransparencyEffects: _settings.AdvancedEffectsEnabled);
@@ -39,7 +47,7 @@ internal sealed class VisualConditions : IDisposable
     private void OnTier(object? sender, EventArgs e) => _changed();
     private void OnParameter(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(SystemParameters.HighContrast) or nameof(SystemParameters.IsRemoteSession)) _changed();
+        if (e.PropertyName == nameof(SystemParameters.HighContrast)) _changed();
     }
 
     public void Dispose()

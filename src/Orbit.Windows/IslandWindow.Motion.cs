@@ -30,6 +30,7 @@ public partial class IslandWindow
     private double _height;
     private double _pageStep;
     private bool _drawing;
+    private bool _pictureFailed;
 
     private void StartMotion()
     {
@@ -233,8 +234,14 @@ public partial class IslandWindow
                 var now = NativeMethods.Bounds(window);
                 if (IsVisible && (position.Left, position.Top) != (now.Left, now.Top) && (position.Width, position.Height) != (now.Right - now.Left, now.Bottom - now.Top))
                 {
-                    LayeredWindow.Show(window, Root, position.Left, position.Top, position.Width, position.Height, Scale);
-                    MoveGlass(window); // Windows sees nothing left to change, so it won't say the window moved.
+                    try { LayeredWindow.Show(window, Root, position.Left, position.Top, position.Width, position.Height, Scale); }
+                    catch (Exception e)
+                    {
+                        // This only hides a flicker, so the window must still move without it.
+                        if (!_pictureFailed) ErrorLog.Write(e);
+                        _pictureFailed = true;
+                    }
+                    MoveGlass(window); // If that worked, Windows sees nothing left to change and won't say the window moved.
                 }
                 position.Flags &= ~NativeMethods.SWP_NOMOVE;
                 Marshal.StructureToPtr(position, lParam, false);

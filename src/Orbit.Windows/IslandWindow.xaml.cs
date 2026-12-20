@@ -145,10 +145,17 @@ public partial class IslandWindow : Window
         _openedByHover = false;
         Visibility = Visibility.Visible;
         if (!wasExpanded) BeginOpening();
-        var target = tab ?? _tab;
-        if (_tabButtons[target].IsChecked != true) _tabButtons[target].IsChecked = true; // Shows the page.
-        else if (!wasExpanded) Show(target);
-        if (!wasExpanded) FinishLayout();
+        try
+        {
+            var target = tab ?? _tab;
+            if (_tabButtons[target].IsChecked != true) _tabButtons[target].IsChecked = true; // Shows the page.
+            else if (!wasExpanded) Show(target);
+        }
+        finally
+        {
+            // Even if a page fails, never leave a panel that can't be seen.
+            if (!wasExpanded) FinishLayout();
+        }
         if (activate) Activate();
     }
 

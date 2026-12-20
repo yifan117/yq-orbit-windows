@@ -14,6 +14,7 @@ public partial class IslandWindow
 
     private VisualConditions? _conditions;
     private GlassBackdrop? _glass;
+    private GlassBlock _glassBlock;
     private bool _glassFailed;
 
     /// <summary>Why Orbit looks solid although liquid glass is on, or nothing.</summary>
@@ -32,7 +33,7 @@ public partial class IslandWindow
                 _conditions ??= new VisualConditions(() => Dispatcher.InvokeAsync(UpdateGlass));
                 block = GlassPolicy.Check(_conditions.Now());
             }
-            catch (Exception e) { FailGlass(e); }
+            catch (Exception e) { LoseGlass(e); }
         }
         else
         {
@@ -43,29 +44,44 @@ public partial class IslandWindow
 
         if (!wanted || block != GlassBlock.None || _glassFailed)
         {
-            _glass?.Dispose();
-            _glass = null;
+            DropGlass();
         }
         else if (_glass is null)
         {
             try { _glass = new GlassBackdrop(); }
-            catch (Exception e) { FailGlass(e); }
+            catch (Exception e) { LoseGlass(e); }
         }
-        GlassNote = _glassFailed ? "Orbit looks solid because Windows couldn’t draw the glass." : GlassPolicy.Explain(block);
+        _glassBlock = block;
+        ShowLook();
+        DrawSurface();
+        MoveGlass(source.Handle);
+    }
+
+    /// <summary>Whatever goes wrong in Windows' graphics or settings, the solid look always works.</summary>
+    private void LoseGlass(Exception e)
+    {
+        if (!_glassFailed) ErrorLog.Write(e);
+        _glassFailed = true;
+        DropGlass();
+        ShowLook();
+    }
+
+    private void DropGlass()
+    {
+        var glass = _glass;
+        _glass = null;
+        try { glass?.Dispose(); }
+        catch (Exception e) { ErrorLog.Write(e); }
+    }
+
+    private void ShowLook()
+    {
+        GlassNote = _glassFailed ? "Orbit looks solid because Windows couldn’t draw the glass." : GlassPolicy.Explain(_glassBlock);
 
         var glass = _glass is not null;
         Surface.Background = glass ? GlassTint : Ui.Brush("Island");
         Surface.BorderBrush = Ui.Brush(glass ? "GlassRim" : "CardHover");
         Glow.Visibility = glass ? Visibility.Visible : Visibility.Collapsed;
-        DrawSurface();
-        MoveGlass(source.Handle);
-
-        // Whatever went wrong in Windows' graphics or settings, the solid look always works.
-        void FailGlass(Exception e)
-        {
-            if (!_glassFailed) ErrorLog.Write(e);
-            _glassFailed = true;
-        }
     }
 
     private static Brush Frozen(Color colour)
@@ -79,12 +95,16 @@ public partial class IslandWindow
     {
         // Docked, the top edge meets the edge of the display, so it has no rim.
         var top = _docked ? 0 : 1;
+        if (_glass is not null)
+        {
+            try { _glass.SetShape(shape, Scale); }
+            catch (Exception e) { LoseGlass(e); }
+        }
         Surface.BorderThickness = _glass is null ? new Thickness(top) : new Thickness(1, top, 1, 1);
         if (_glass is null) return;
         Glow.BorderThickness = InnerGlow.BorderThickness = new Thickness(2, top * 2, 2, 2);
         Glow.CornerRadius = Inset(1);
         InnerGlow.CornerRadius = Inset(3);
-        _glass.SetShape(shape, Scale);
 
         CornerRadius Inset(double by)
         {
@@ -104,7 +124,6 @@ public partial class IslandWindow
     {
         _conditions?.Dispose();
         _conditions = null;
-        _glass?.Dispose();
-        _glass = null;
+        DropGlass();
     }
 }

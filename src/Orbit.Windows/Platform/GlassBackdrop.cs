@@ -80,9 +80,12 @@ internal sealed partial class GlassBackdrop : IDisposable
 
     public void Dispose()
     {
-        _target?.Dispose();
-        _compositor?.Dispose();
-        DestroyWindow(_window);
+        try
+        {
+            _target?.Dispose();
+            _compositor?.Dispose();
+        }
+        finally { DestroyWindow(_window); }
     }
 
     [StructLayout(LayoutKind.Sequential)]

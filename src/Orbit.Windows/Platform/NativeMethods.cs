@@ -69,6 +69,12 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int width, int height, uint flags);
 
+    /// <summary>Whether this session is being used over Remote Desktop now. It changes when someone connects or returns to the PC.</summary>
+    public static bool IsRemoteSession => GetSystemMetrics(0x1000) != 0;
+
+    [LibraryImport("user32.dll")]
+    private static partial int GetSystemMetrics(int index);
+
     public static Point Cursor() => GetCursorPos(out var point) ? point : default;
 
     /// <summary>Where the pointer was when the message being handled was sent.</summary>
