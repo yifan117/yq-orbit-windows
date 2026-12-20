@@ -337,6 +337,20 @@ public sealed class UpdateFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task AnOversizedInstallerStopsAtItsSignedSize()
+    {
+        _server.Publish("0.1.0-beta.2", _installer, _key);
+        _server.Replies[$"{UpdateServer.AssetHost}/0.1.0-beta.2/{UpdateManifest.InstallerName}?sig=1"] =
+            new(200, [.. _installer, .. new byte[20_000_000]], NoLength: true);
+        var updater = Updater();
+        await updater.CheckAsync(default);
+        double written = 0;
+        await Assert.ThrowsAsync<UpdateException>(() => updater.PrepareAsync(updater.Available!, Windows10, new Progress(p => written = p), default));
+        Assert.InRange(written, 0, 1); // Nothing past the signed size reached the drive.
+        NothingLeft();
+    }
+
+    [Fact]
     public async Task ADownloadThatNeverAnswersIsGivenUp()
     {
         _server.Publish("0.1.0-beta.2", _installer, _key);
