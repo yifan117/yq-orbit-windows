@@ -338,5 +338,29 @@ Check 'it uninstalls' ((Until 20000 { !(Test-Path $uninstall) -and !(Test-Path $
 Check 'choosing No keeps settings' (Test-Path $settings)
 Remove-Item (Split-Path $data) -Recurse
 
+
+'--- An uninstaller left open'
+$null = Run-Quietly $OldSetup ($quiet + '/TASKS=desktopicon')
+$orbit = Start-Orbit $exe
+$open = Start-Process "$app\unins000.exe" -PassThru; $null = $open.Handle
+Check 'the uninstaller asks first' (Until 20000 { Find-Button (& $removal) 'No' })
+$code = Run-Quietly $Setup $quiet
+Check "setup stops while that question is open (exit $code)" ($code -eq 7 -and (Version $exe) -eq $oldVersion)
+Check 'without closing Orbit or adding a second uninstaller' (!$orbit.HasExited -and !(Test-Path "$app\unins001.*"))
+Push $removal 'No'
+Check 'answering No closes the uninstaller' ($open.WaitForExit(20000))
+Check 'then the update works' ((Run-Quietly $Setup $quiet) -eq 0 -and (Version $exe) -eq $newVersion -and (Reopened) -and !(Test-Path "$app\unins001.*"))
+# This time it opens while setup is waiting for Orbit, whose program file is still in use.
+Stop-Orbit
+$busy = Start-Process powershell "-NoProfile -Command `$f = [IO.File]::Open('$exe', 'Open', 'Read', 'Read'); Start-Sleep 10" -PassThru -WindowStyle Hidden
+$null = Until 10000 { try { [IO.File]::Open($exe, 'Open', 'ReadWrite', 'ReadWrite').Dispose(); $false } catch { $true } }
+$update = Start-Process $Setup $quiet -PassThru; $null = $update.Handle
+$null = Until 30000 { Turn-Taken }; Start-Sleep 1
+$open = Start-Process "$app\unins000.exe" -PassThru; $null = $open.Handle
+$null = Until 20000 { Find-Button (& $removal) 'No' }
+Check 'setup notices an uninstaller opened while it waits for Orbit' ($update.WaitForExit(60000) -and $update.ExitCode -eq 7 -and !(Test-Path "$app\unins001.*"))
+Push $removal 'No'; $null = $open.WaitForExit(20000)
+Check 'uninstalling afterwards leaves nothing' ((Remove-Orbit '/REMOVESETTINGS') -and !(Test-Path $app) -and !(Test-Path $desktop) -and (Same $before))
+
 "$script:Failures failed"
 exit [int]($script:Failures -gt 0)

@@ -331,6 +331,20 @@ begin
   else if not AllowsThisVersion then Result := 'A newer Orbit is installed, so nothing was changed.';
 end;
 
+// While an uninstaller is open, even at its first question, it keeps its files in use. Setup would then add
+// a second uninstaller that only knows about part of Orbit. The wait is for one that's just finishing.
+function UninstallerIsOpen: Boolean;
+var
+  Waited: Integer;
+begin
+  Waited := 0;
+  repeat
+    Result := IsInUse(ExpandConstant('{app}\unins000.exe')) or IsInUse(ExpandConstant('{app}\unins000.dat'));
+    if Result then Sleep(100);
+    Waited := Waited + 100;
+  until not Result or (Waited > 3000);
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   WasOpen: Boolean;
@@ -342,10 +356,17 @@ begin
   Result := RecheckVersion;
   if Result <> '' then exit;
   OrbitPath := ExpandConstant('{app}\Orbit.exe');
+  if UninstallerIsOpen then begin
+    Result := 'Orbit''s uninstaller is open, so nothing was installed. Close it and run setup again.';
+    exit;
+  end;
   // Not IsOrbitOpen. An Orbit the person has just quit can still be closing, and shouldn't come back.
   WasOpen := CheckForMutexes(OrbitMutex);
   if CloseOrbitOrAsk(True) then ClosedOrbit := ClosedOrbit or WasOpen
   else Result := 'Orbit is still open, so nothing was installed. Quit Orbit and run setup again.';
+  // Closing Orbit can take a while, so someone may have started uninstalling.
+  if (Result = '') and UninstallerIsOpen then
+    Result := 'Orbit''s uninstaller is open, so nothing was installed. Close it and run setup again.';
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
