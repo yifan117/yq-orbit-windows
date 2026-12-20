@@ -27,8 +27,12 @@ public partial class IslandWindow
         var block = GlassBlock.None;
         if (wanted)
         {
-            _conditions ??= new VisualConditions(() => Dispatcher.InvokeAsync(UpdateGlass));
-            block = GlassPolicy.Check(_conditions.Now());
+            try
+            {
+                _conditions ??= new VisualConditions(() => Dispatcher.InvokeAsync(UpdateGlass));
+                block = GlassPolicy.Check(_conditions.Now());
+            }
+            catch (Exception e) { FailGlass(e); }
         }
         else
         {
@@ -37,20 +41,15 @@ public partial class IslandWindow
             _glassFailed = false; // Switching it off and on again is how to retry.
         }
 
-        if (!wanted || block != GlassBlock.None)
+        if (!wanted || block != GlassBlock.None || _glassFailed)
         {
             _glass?.Dispose();
             _glass = null;
         }
-        else if (_glass is null && !_glassFailed)
+        else if (_glass is null)
         {
             try { _glass = new GlassBackdrop(); }
-            catch (Exception e)
-            {
-                // Whatever went wrong in the graphics stack, the solid look always works.
-                _glassFailed = true;
-                ErrorLog.Write(e);
-            }
+            catch (Exception e) { FailGlass(e); }
         }
         GlassNote = _glassFailed ? "Orbit looks solid because Windows couldn’t draw the glass." : GlassPolicy.Explain(block);
 
@@ -60,6 +59,13 @@ public partial class IslandWindow
         Glow.Visibility = glass ? Visibility.Visible : Visibility.Collapsed;
         DrawSurface();
         MoveGlass(source.Handle);
+
+        // Whatever went wrong in Windows' graphics or settings, the solid look always works.
+        void FailGlass(Exception e)
+        {
+            if (!_glassFailed) ErrorLog.Write(e);
+            _glassFailed = true;
+        }
     }
 
     private static Brush Frozen(Color colour)

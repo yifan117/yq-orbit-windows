@@ -232,7 +232,10 @@ public partial class IslandWindow
                 (position.Left, position.Top) = Placement(position.Width, position.Height);
                 var now = NativeMethods.Bounds(window);
                 if (IsVisible && (position.Left, position.Top) != (now.Left, now.Top) && (position.Width, position.Height) != (now.Right - now.Left, now.Bottom - now.Top))
+                {
                     LayeredWindow.Show(window, Root, position.Left, position.Top, position.Width, position.Height, Scale);
+                    MoveGlass(window); // Windows sees nothing left to change, so it won't say the window moved.
+                }
                 position.Flags &= ~NativeMethods.SWP_NOMOVE;
                 Marshal.StructureToPtr(position, lParam, false);
             }

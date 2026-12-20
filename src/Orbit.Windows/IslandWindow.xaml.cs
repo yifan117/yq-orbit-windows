@@ -79,7 +79,6 @@ public partial class IslandWindow : Window
         DragOver += OnDrag;
         DragLeave += (_, _) => DropHint.Visibility = Visibility.Collapsed;
         Drop += OnDrop;
-        SizeChanged += (_, _) => Place();
         StartMotion();
         Loaded += (_, _) =>
         {

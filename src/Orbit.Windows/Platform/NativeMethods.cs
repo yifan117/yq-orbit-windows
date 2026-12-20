@@ -71,6 +71,16 @@ internal static partial class NativeMethods
 
     public static Point Cursor() => GetCursorPos(out var point) ? point : default;
 
+    /// <summary>Where the pointer was when the message being handled was sent.</summary>
+    public static Point PressPoint()
+    {
+        var at = GetMessagePos();
+        return new Point((short)(at & 0xFFFF), (short)(at >> 16));
+    }
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetMessagePos();
+
     /// <summary>The usable area of the display at a point, or the nearest one if that display is gone.</summary>
     public static Core.ScreenArea AreaAt(Point point)
     {
