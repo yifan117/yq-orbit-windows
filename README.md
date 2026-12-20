@@ -35,6 +35,8 @@ Type in the search box and press **Enter** to open the first match. The **Down**
 - **Snippets** keeps up to 100 pieces of text, each with a short name. Type the name in search and press **Enter** to copy the text, then paste it yourself. Orbit doesn't type for you or watch your keyboard.
 - **Edit tools and tabs** chooses what My tools shows, gives a tool its own tab and changes the order. All tools and search always include everything, and you can reset both lists.
 
+![Finding World clocks by typing timezone, the launcher, and editing tabs](docs/quick-search.png)
+
 The first time you open Orbit, a short guide shows where it lives, its shortcuts and the private features you can turn on. You can skip it, or see it again with **Show guide** in Settings.
 
 ![Orbit's three-step guide, with every private feature turned off](docs/first-run-guide.png)
