@@ -8,7 +8,11 @@ Music controls, a file shelf, Focus and break timers, Keep awake, AI usage and s
 
 This beta isn't code signed, so Windows may warn you before opening it. Only continue if you downloaded it from the link above. Orbit doesn't update itself yet, so check the [releases page](https://github.com/yifan117/yq-orbit-windows/releases) for newer versions.
 
-To remove Orbit, turn off its startup setting if you use it, quit it and delete the folder you unzipped. To remove your settings too, delete `%APPDATA%\YQ Software Solutions\Orbit`.
+From 0.1.0 Beta 2, releases also include a setup program, `orbit-windows-setup.exe`. It installs Orbit for your Windows account without admin rights, in `%LOCALAPPDATA%\Programs\Orbit`, and adds it to the Start menu. A desktop shortcut and opening at sign-in are optional. Run a newer one to update. It asks Orbit to close first and keeps your settings. To remove Orbit, go to **Installed apps** in Windows Settings, where you can also choose to delete your settings. The setup program isn't code signed either.
+
+![The four steps of Orbit's setup program, with both extras turned off](docs/setup.png)
+
+To remove a copy from the ZIP, turn off its startup setting if you use it, quit it and delete the folder you unzipped. To remove your settings too, delete `%APPDATA%\YQ Software Solutions\Orbit`.
 
 ## What it does
 
@@ -22,6 +26,10 @@ To remove Orbit, turn off its startup setting if you use it, quit it and delete 
 Orbit starts as a notch at the top of the screen. Click it to open. Drag it away and it becomes a pill you can leave anywhere. Drag it back to the top centre, or choose **Return to the top** in its menu, to dock it again.
 
 Press **Ctrl+Alt+O** to open or close it from anywhere, or **Ctrl+Alt+K** for Tools. Orbit hides while a full-screen app is running.
+
+The first time you open Orbit, a short guide shows where it lives, its shortcuts and the private features you can turn on. You can skip it, or see it again with **Show guide** in Settings.
+
+![Orbit's three-step guide, with every private feature turned off](docs/first-run-guide.png)
 
 ## Privacy
 
@@ -52,7 +60,9 @@ dotnet run --project src/Orbit.Windows
 
 `Orbit.Core` holds the logic and has no user interface code, so it can be tested on its own. `Orbit.Windows` holds the panel and everything that talks to Windows.
 
-Run `tools/package.ps1` to build the ZIP with .NET included. It is saved in `dist`.
+Run `tools/package.ps1` to build the ZIP with .NET included. It is saved in `dist`. To build the setup program from the same files, run `installer/get-inno.ps1`, which unpacks a pinned copy of [Inno Setup](https://jrsoftware.org/isinfo.php) in `dist`, then `installer/build.ps1`. The [Package workflow](.github/workflows/package.yml) also installs, updates, repairs and removes Orbit on a clean computer.
+
+With Orbit closed, `tests/live/guide.ps1` checks the first-run guide in the running app. It uses the keyboard.
 
 To draw every page with sample data, for reviewing a visual change, run a debug build with `--snapshots FOLDER`. Run `tools/make-icon.ps1` to redraw the app icon.
 

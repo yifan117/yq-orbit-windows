@@ -58,7 +58,8 @@ function State {
     "run: $(((Get-Item $run -ErrorAction Ignore).Property | Sort-Object | ForEach-Object { "$_=$(Value $run $_)" }) -join ';')"
     Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction Ignore | ForEach-Object Name
     Get-ChildItem 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall' | ForEach-Object Name
-    Get-ChildItem 'HKCU:\Software' | ForEach-Object Name
+    # The computer's own Firefox adds its key partway through.
+    Get-ChildItem 'HKCU:\Software' | ForEach-Object Name | Where-Object { $_ -notmatch 'Mozilla$' }
     Get-ChildItem $env:ProgramFiles, ${env:ProgramFiles(x86)} | ForEach-Object FullName
     Listing "$local\Programs"; Listing "$local\YQ Software Solutions"; Listing "$roaming\YQ Software Solutions"
     Listing (Split-Path $menu); Listing (Split-Path $desktop)
