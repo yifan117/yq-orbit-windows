@@ -376,8 +376,9 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then begin
     OrbitPath := ExpandConstant('{app}\Orbit.exe');
-    ChooseSettings;
     if not CloseOrbitOrAsk(False) then Abort;
+    // After closing, because Orbit first saves a new user's settings when it quits.
+    ChooseSettings;
     RemoveStartup;
   end
   else if CurUninstallStep = usPostUninstall then begin

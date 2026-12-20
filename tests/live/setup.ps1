@@ -214,7 +214,7 @@ $password = ConvertTo-SecureString ('Aa1!' + [guid]::NewGuid().ToString('N')) -A
 $null = New-LocalUser $name -Password $password
 Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $name
 $second = Start-Process "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -Credential (New-Object PSCredential($name, $password)) -LoadUserProfile -WorkingDirectory $shared -PassThru -ArgumentList `
-    "-NoProfile -ExecutionPolicy Bypass -Command `"& '$shared\live\setup.ps1' -Basic -Setup '$shared\new.exe' -OldSetup '$shared\old.exe' *> '$shared\log\log.txt'; exit `$LASTEXITCODE`""
+    "-NoProfile -ExecutionPolicy Bypass -Command `"`$env:GITHUB_ACTIONS = 'true'; & '$shared\live\setup.ps1' -Basic -Setup '$shared\new.exe' -OldSetup '$shared\old.exe' *> '$shared\log\log.txt'; exit `$LASTEXITCODE`""
 $null = $second.Handle
 $finished = $second.WaitForExit(300000)
 Get-Content "$shared\log\log.txt" -ErrorAction Ignore | ForEach-Object { "    $_" }
@@ -226,6 +226,19 @@ if ($Screens) { $null = New-Item -ItemType Directory -Force $Screens; $Screens =
 $wizard = { $A::RootElement.FindFirst($T::Children, (Condition $A::NameProperty 'Orbit Setup')) }
 $removal = { $A::RootElement.FindFirst($T::Children, (Condition $A::NameProperty 'Orbit Uninstall')) }
 function Shot($window, $name) { if ($Screens) { Start-Sleep -Milliseconds 500; Save-Screen (& $window) (Join-Path $Screens "$name.png") } }
+# The list of extras speaks to screen readers through the older accessibility interface.
+Add-Type -ReferencedAssemblies Accessibility @'
+using System; using System.Collections.Generic; using System.Runtime.InteropServices; using Accessibility;
+public static class ListReader {
+    [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr window, uint part, ref Guid type, [MarshalAs(UnmanagedType.Interface)] out IAccessible found);
+    public static string[] Read(IntPtr window) {
+        var type = typeof(IAccessible).GUID; IAccessible list; var items = new List<string>();
+        Marshal.ThrowExceptionForHR(AccessibleObjectFromWindow(window, 0xFFFFFFFC, ref type, out list));
+        for (var i = 1; i <= list.accChildCount; i++) items.Add(list.get_accName(i) + ": " + (((int)list.get_accState(i) & 0x10) != 0 ? "on" : "off"));
+        return items.ToArray();
+    }
+}
+'@
 # Setup's buttons don't offer screen reader actions on every version of Windows, so send them a click.
 function Find-Button($window, $name) { Find-Elements $window $name | Where-Object { $_.Current.NativeWindowHandle -and $_.Current.ClassName -match 'Button' } | Select-Object -First 1 }
 function Push($window, $name) {
@@ -243,8 +256,10 @@ Push $wizard 'Next'
 $null = Until 5000 { (Texts $wizard) -match 'desktop shortcut' }
 Shot $wizard 'setup-2-extras'
 Texts $wizard
-$extras = (& $wizard).FindAll($T::Descendants, (Condition $A::ControlTypeProperty ([Windows.Automation.ControlType]::CheckBox)))
-Check 'two extras, both off' ($extras.Count -eq 2 -and !($extras | Where-Object { Is-On $_ }))
+$list = (& $wizard).FindFirst($T::Descendants, (Condition $A::ClassNameProperty 'TNewCheckListBox'))
+$extras = [ListReader]::Read([IntPtr]$list.Current.NativeWindowHandle)
+$extras
+Check 'a screen reader sees two extras, both off' (($extras -join '|') -eq 'Open Orbit when I sign in to Windows: off|Add a desktop shortcut: off')
 Push $wizard 'Next'; $null = Until 5000 { Find-Button (& $wizard) 'Install' }
 Shot $wizard 'setup-3-ready'
 Push $wizard 'Install'

@@ -79,7 +79,7 @@ try {
     Check 'a choice is remembered' (Is-On (Find-Control (& $win) $choices[0]))
     Press $win 'Done'
     Check 'Done opens Orbit with its tabs' (Only-Tabs)
-    Check 'the keyboard moves to the open tab' (Until 3000 { (Focused) -eq 'Music' })
+    Check 'the keyboard moves to the open tab' (Until 3000 { (Focused) -eq 'Tools' })
     Check 'the guide is marked as done' (Until 3000 { ($s = Saved) -and $s.ShowGuide -eq $false })
     Press $win 'Settings'; Press $win 'Show guide'
     Check 'Settings can show it again' (Step 1)
