@@ -20,6 +20,10 @@ App volume uses [NAudio](https://github.com/naudio/NAudio) (NAudio.Wasapi and NA
 >
 > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+## Inno Setup
+
+The setup program is made with [Inno Setup](https://jrsoftware.org/isinfo.php) 6.7.4 and contains parts of it. Copyright (C) 1997-2026 Jordan Russell. Portions copyright (C) 2000-2026 Martijn Laan. It is used under the [Inno Setup License](https://jrsoftware.org/files/is/license.txt).
+
 ## Names
 
 ChatGPT, Codex, Claude, Spotify, Windows and other names belong to their owners. Orbit is not affiliated with or endorsed by them.

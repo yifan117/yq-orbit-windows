@@ -149,8 +149,9 @@ public partial class IslandWindow : Window
         try
         {
             var target = tab ?? _tab;
-            if (_tabButtons[target].IsChecked != true) _tabButtons[target].IsChecked = true; // Shows the page.
-            else if (!wasExpanded) Show(target);
+            if (tab is null && App.Host.Settings.ShowGuide) OpenGuide();
+            else if (_tabButtons[target].IsChecked != true) _tabButtons[target].IsChecked = true; // Shows the page.
+            else if (!wasExpanded || Page.Content is GuideView) Show(target);
         }
         finally
         {
@@ -172,7 +173,7 @@ public partial class IslandWindow : Window
 
     private void Show(IslandTab tab)
     {
-        var forwards = Order(tab) > Order(_tab);
+        var forwards = Page.Content is GuideView || Order(tab) > Order(_tab);
         _tab = tab;
         if (!_views.TryGetValue(tab, out var view))
         {
@@ -303,7 +304,8 @@ public partial class IslandWindow : Window
         base.OnKeyDown(e);
         if (e.Handled || e.Key != Key.Escape || !IsExpanded) return;
         e.Handled = true;
-        if (Page.Content is ToolsView { InTool: true } tools) tools.ShowGrid();
+        if (Page.Content is GuideView) SkipGuide();
+        else if (Page.Content is ToolsView { InTool: true } tools) tools.ShowGrid();
         else if (Page.Content is SettingsView { InReview: true } settings) settings.CloseReview();
         else Collapse();
     }

@@ -38,6 +38,9 @@ public sealed class OrbitSettings
     /// <summary>A timed Awake session to resume after restart. Indefinite sessions are not resumed.</summary>
     public DateTimeOffset? AwakeUntil { get; set; }
 
+    /// <summary>The first-run guide hasn't been finished or skipped. Settings saved by an earlier version leave this off.</summary>
+    public bool ShowGuide { get; set; }
+
     [JsonIgnore] public string? Path { get; private set; }
 
     private static readonly JsonSerializerOptions Options = new()
@@ -61,7 +64,7 @@ public sealed class OrbitSettings
         {
             settings = File.Exists(path)
                 ? JsonSerializer.Deserialize<OrbitSettings>(File.ReadAllText(path), Options) ?? new()
-                : new();
+                : new() { ShowGuide = true };
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
         {

@@ -105,12 +105,15 @@ public partial class IslandWindow
         Animate();
     }
 
-    private void ChangePage(IslandView view, bool forwards)
+    private void ChangePage(IslandView view, bool forwards, bool tabs = true)
     {
+        var strip = tabs ? Visibility.Visible : Visibility.Collapsed;
+        var sameStrip = TabStrip.Visibility == strip;
         // While the panel is still opening from nothing there is no last page to see.
         if (!Motion.Enabled || !_motion.IsOpen || _motion.Panel.Value == 0 || Page.Content is not IslandView last)
         {
             LeavingPage.Content = null;
+            TabStrip.Visibility = strip;
             Page.Content = view;
             return;
         }
@@ -122,7 +125,8 @@ public partial class IslandWindow
         Page.Content = null;
         LeavingPage.Content = null;
         LeavingPage.Width = width;
-        LeavingPage.Content = last;
+        TabStrip.Visibility = strip;
+        if (sameStrip) LeavingPage.Content = last; // Showing or hiding the tabs moves this space, so the last page can't fade in place.
         Page.Content = view;
         _pageStep = forwards ? PageTravel : -PageTravel;
         _motion.Animated = true;

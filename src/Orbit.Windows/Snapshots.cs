@@ -31,6 +31,14 @@ internal static class Snapshots
             var island = new IslandWindow { Left = -4000 };
             island.Show();
             await Save(island, folder, "00-pill-idle");
+            for (var step = 1; step <= GuideView.Steps; step++)
+            {
+                if (step == 1) island.StartGuide();
+                else ((GuideView)island.Page.Content).Go(step);
+                await Save(island, folder, $"05-guide-{step}");
+            }
+            host.Settings.ShowGuide = false;
+            island.Collapse();
             host.Media.Current = new NowPlaying("Solar Drift", "Orbit Sessions", "Fixture", "Spotify", true, true, true, true, null,
                 TimeSpan.FromSeconds(72), TimeSpan.FromSeconds(212), DateTimeOffset.Now, 1);
             host.Timer.SetMinutes(26);

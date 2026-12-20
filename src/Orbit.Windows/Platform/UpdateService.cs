@@ -25,7 +25,9 @@ internal sealed record UpdateParts(UpdateSource Source, IReadOnlyList<string> Ke
         var parts = new UpdateParts(new UpdateSource(SystemClock.Instance), UpdateKeys.Production, InstalledCopy.IsInstalled, Environment.IsPrivilegedProcess,
             data, Path.Combine(local, "Updates"), SystemClock.Instance, start => Process.Start(start)?.Dispose());
 #if DEBUG
-        if (UpdateTestServer.FromEnvironment() is { } test) return parts with { Source = test.Source, Keys = test.Keys, IsInstalled = test.Installed };
+        // GitHub's test computers run everything as administrator, where Orbit would refuse to download.
+        if (UpdateTestServer.FromEnvironment() is { } test)
+            return parts with { Source = test.Source, Keys = test.Keys, IsInstalled = test.Installed, IsElevated = false };
 #endif
         return parts;
     }
@@ -197,6 +199,7 @@ public sealed class UpdateService : IDisposable
             problem = e.Message;
             _updater.Hold(update.Version); // It would be refused again.
         }
+        catch (UpdateNotSavedException e) { problem = e.Message; } // Nothing is wrong with the update, so it can be tried again.
         catch (RateLimitedException) { problem = LimitedMessage; }
         catch (HttpRequestException) { problem = "The download stopped. Check your connection and try again."; }
         catch (Exception e) { ErrorLog.Write(e); problem = "Orbit couldn’t download the update."; }
@@ -257,7 +260,7 @@ public sealed class UpdateService : IDisposable
         return false;
     }
 
-    /// <summary>Windows is shutting down or signing out, which would interrupt an install. It can wait.</summary>
+    /// <summary>Windows is shutting down or signing out, or setup is closing Orbit, so this isn't the time to install. It can wait.</summary>
     public void SessionEnding() => WillInstallOnQuit = false;
 
     /// <summary>The last thing Orbit does: installs the update if the user asked for that.</summary>
