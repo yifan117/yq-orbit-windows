@@ -38,7 +38,7 @@ function Type-Key($key) {
     if (!(Until 1500 { try { $A::FocusedElement.Current.ProcessId -eq $script:p.Id } catch { } })) { throw 'Another app has the keyboard, so the test stopped' }
     Send-Keys $key
 }
-$choices = 'Remember copied text', 'Check my ChatGPT allowance', 'Check my Claude allowance', 'Estimate token costs'
+$choices = 'Remember copied text', 'Check my ChatGPT allowance', 'Check my Claude allowance', 'Estimate token costs', 'Check for updates daily'
 $o = 0x11, 0x12, 0x4F; $k = 0x11, 0x12, 0x4B; $enter = 0x0D; $tab = 0x09; $space = 0x20; $esc = 0x1B
 
 try {
@@ -66,14 +66,19 @@ try {
         $control = Find-Control (& $win) $name
         Check "off by default, with a description: $name" ($control -and !(Is-On $control) -and $control.Current.HelpText)
     }
-    $order = foreach ($i in 1..9) { Type-Key $tab; Start-Sleep -Milliseconds 90; Focused }
+    $order = foreach ($i in 1..10) { Type-Key $tab; Start-Sleep -Milliseconds 90; Focused }
     "Tab order: $($order -join ' > ')"
     Check 'Tab reaches every choice and button' (!(@($choices) + 'Skip guide', 'Back' | Where-Object { $order -notcontains $_ }))
     $null = Until 4000 { if ((Focused) -eq $choices[0]) { $true } else { Type-Key $tab; Start-Sleep -Milliseconds 90; $false } }
     Type-Key $space
     Check 'Space turns on one choice and saves it' (Until 3000 { ($s = Saved) -and $s.ClipboardHistory })
     $s = Saved
-    Check 'the other choices stay off' ($s -and !$s.CheckChatGPT -and !$s.CheckClaude -and !$s.LocalUsageHistory)
+    Check 'the other choices stay off' ($s -and !$s.CheckChatGPT -and !$s.CheckClaude -and !$s.LocalUsageHistory -and !$s.CheckForUpdates)
+    Press $win 'Check for updates daily'
+    Check 'daily update checks can be turned on' (Until 3000 { ($s = Saved) -and $s.CheckForUpdates })
+    Check 'without installing updates by itself' (!(Saved).InstallUpdatesOnQuit)
+    Press $win 'Check for updates daily'
+    Check 'and off again' (Until 3000 { ($s = Saved) -and !$s.CheckForUpdates })
     Press $win 'Back'; Check 'Back returns to step 2' (Step 2)
     Press $win 'Next'; $null = Step 3
     Check 'a choice is remembered' (Is-On (Find-Control (& $win) $choices[0]))
@@ -94,7 +99,7 @@ try {
     Check 'Esc skips the guide and closes Orbit' ((Pill-Shown) -and (Until 3000 { ($s = Saved) -and $s.ShowGuide -eq $false }))
     Press $win 'Open Orbit'; Check 'opening again shows the tabs' (Only-Tabs)
     $s = Saved
-    Check 'skipping turns nothing on' ($s -and !$s.ClipboardHistory -and !$s.CheckChatGPT -and !$s.CheckClaude -and !$s.LocalUsageHistory)
+    Check 'skipping turns nothing on' ($s -and !$s.ClipboardHistory -and !$s.CheckChatGPT -and !$s.CheckClaude -and !$s.LocalUsageHistory -and !$s.CheckForUpdates)
     $null = Close-Orbit
 
     Open-Orbit 'partway'; $null = Step 1; Press $win 'Next'; $null = Step 2

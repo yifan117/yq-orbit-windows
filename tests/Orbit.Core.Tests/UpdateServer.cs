@@ -34,6 +34,7 @@ internal sealed class UpdateServer : IDisposable
     }
 
     public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
+    public string CertificateHash => _certificate.GetCertHashString();
     /// <summary>Replies by host and path. Anything else is 404.</summary>
     public ConcurrentDictionary<string, Reply> Replies { get; } = new();
     /// <summary>Every request as it arrived, headers included.</summary>

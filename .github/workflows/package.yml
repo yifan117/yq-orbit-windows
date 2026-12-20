@@ -38,6 +38,10 @@ jobs:
           $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
           if ($env:GITHUB_REF_NAME -ne "v$version") { throw "Tag $env:GITHUB_REF_NAME does not match version $version" }
       - run: dotnet test Orbit.sln -c Release
+      - name: Check that setup closing Orbit drops a waiting update
+        run: dotnet test tests/Orbit.Windows.Tests -c Debug --filter QuitForSetupTests
+        env:
+          ORBIT_LIVE_TESTS: 1
       - run: ./tools/package.ps1
       - run: ./installer/get-inno.ps1
       - run: ./installer/build.ps1

@@ -69,7 +69,7 @@ dotnet run --project src/Orbit.Windows
 
 Run `tools/package.ps1` to build the ZIP with .NET included. It is saved in `dist`. To build the setup program from the same files, run `installer/get-inno.ps1`, which unpacks a pinned copy of [Inno Setup](https://jrsoftware.org/isinfo.php) in `dist`, then `installer/build.ps1`. The [Package workflow](.github/workflows/package.yml) also installs, updates, repairs and removes Orbit on a clean computer.
 
-With Orbit closed, `tests/live/guide.ps1` checks the first-run guide in the running app. It uses the keyboard.
+With Orbit closed, `tests/live/guide.ps1` checks the first-run guide in the running app. It uses the keyboard, and asks GitHub for updates once.
 
 To draw every page with sample data, for reviewing a visual change, run a debug build with `--snapshots FOLDER`. Run `tools/make-icon.ps1` to redraw the app icon.
 

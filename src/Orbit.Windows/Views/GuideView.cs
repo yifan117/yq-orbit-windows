@@ -148,7 +148,9 @@ public sealed class GuideView : IslandView
         Choice("Check my Claude allowance", "Runs the Claude Code program already on this PC, which contacts Anthropic.",
             Host.Settings.CheckClaude, on => Host.Settings.CheckClaude = on),
         Choice("Estimate token costs", "Reads Codex and Claude Code logs on this PC. Nothing is uploaded.",
-            Host.Settings.LocalUsageHistory, on => Host.Settings.LocalUsageHistory = on));
+            Host.Settings.LocalUsageHistory, on => Host.Settings.LocalUsageHistory = on),
+        Choice("Check for updates daily", "Asks GitHub once a day. Nothing about you is sent.",
+            Host.Settings.CheckForUpdates, Host.Updates.SetDailyChecks));
 
     private static StackPanel Choice(string label, string detail, bool on, Action<bool> change)
     {

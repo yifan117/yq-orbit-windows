@@ -89,6 +89,7 @@ public sealed class Updater
 
     /// <summary>Downloads an update, and returns it only if the signature, version, size and hash are all right.</summary>
     /// <exception cref="UpdateException">It was refused.</exception>
+    /// <exception cref="UpdateNotSavedException">This PC couldn't save it.</exception>
     /// <exception cref="HttpRequestException">It couldn't be downloaded.</exception>
     /// <exception cref="RateLimitedException">GitHub asked Orbit to wait.</exception>
     public async Task<PreparedUpdate> PrepareAsync(AvailableUpdate update, Version windows, IProgress<double>? progress, CancellationToken cancel)
@@ -137,7 +138,7 @@ public sealed class Updater
         {
             if (folder is not null) UpdateFolder.Delete(folder);
             if (e is IOException or UnauthorizedAccessException)
-                throw new UpdateException("Orbit couldn’t save the update. Check that your drive has enough space.", e);
+                throw new UpdateNotSavedException("Orbit couldn’t save the update. Check that your drive has enough space.", e);
             throw;
         }
     }
