@@ -53,6 +53,8 @@ public partial class App : Application
         _island = new IslandWindow();
         _island.Show();
         CreateTray();
+        if (Host.Settings.Unread)
+            _tray?.ShowBalloonTip(8000, "Orbit couldn’t open your settings", "They’re safe, but another program may be using the file. Changes won’t be saved until you quit Orbit and open it again.", WinForms.ToolTipIcon.Warning);
 
         var background = e.Args.Contains("--background");
         if (!background) _island.Expand(IslandTab.Music);

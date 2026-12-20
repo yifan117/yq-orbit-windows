@@ -24,7 +24,7 @@ public sealed class SnippetList
     public SnippetList(IEnumerable<Snippet?>? saved = null)
     {
         foreach (var snippet in saved ?? [])
-            if (snippet is not null && Check(snippet.Shortcut, snippet.Text) is null && Find(snippet.Shortcut.Trim()) is null)
+            if (_items.Count < MaxItems && snippet is not null && Check(snippet.Shortcut, snippet.Text) is null && Find(snippet.Shortcut) is null)
                 _items.Add(snippet with { Shortcut = snippet.Shortcut.Trim() });
     }
 

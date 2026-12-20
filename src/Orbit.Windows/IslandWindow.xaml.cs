@@ -33,11 +33,14 @@ public partial class IslandWindow : Window
     private bool _openedByHover;
     private bool _dragging;
     private bool _selectingTab;
-    private IntPtr _appBefore;
+    private IntPtr _lastApp;
+    private IntPtr _frontHook;
+    private readonly NativeMethods.WinEventProc _frontChanged;
 
     public IslandWindow()
     {
         InitializeComponent();
+        _frontChanged = (_, _, window, _, _, _, _) => _lastApp = window;
         RestorePosition();
         PillMark.Content = Ui.Mark(18);
         MenuMark.Content = Ui.Mark(17);
@@ -73,7 +76,6 @@ public partial class IslandWindow : Window
         App.Host.Changed += UpdateNow;
         App.Host.Tick += OnTick;
         App.Host.Layout.Changed += OnLayoutChanged;
-        Deactivated += (_, _) => _appBefore = IntPtr.Zero; // The user has moved to another app themselves.
         UpdateNow();
     }
 
@@ -91,6 +93,9 @@ public partial class IslandWindow : Window
         style = (style | (long)NativeMethods.WS_EX_TOOLWINDOW) & ~(long)NativeMethods.WS_EX_APPWINDOW;
         NativeMethods.SetWindowLongPtr(source.Handle, NativeMethods.GWL_EXSTYLE, new IntPtr(style));
 
+        // Clicks, hover and shortcuts all open Orbit, so Windows says which other app was in front last.
+        _lastApp = NativeMethods.GetForegroundWindow();
+        _frontHook = NativeMethods.WatchForeground(_frontChanged);
         App.Host.ClipboardWatcher.Attach(source);
         App.Host.ClipboardWatcher.SetEnabled(App.Host.Settings.ClipboardHistory);
 
@@ -139,7 +144,6 @@ public partial class IslandWindow : Window
         {
             ChooseDirection();
             if (_tabButtons.Count == 0) BuildTabs(); // Left until now, so starting in the background stays light.
-            _appBefore = activate ? NativeMethods.GetForegroundWindow() : IntPtr.Zero;
         }
         _openedByHover = false;
         Visibility = Visibility.Visible;
@@ -155,9 +159,7 @@ public partial class IslandWindow : Window
     public void Collapse(bool returnFocus = true)
     {
         if (!IsExpanded) return;
-        if (returnFocus && IsActive && _appBefore != IntPtr.Zero && _appBefore != new WindowInteropHelper(this).Handle)
-            NativeMethods.SetForegroundWindow(_appBefore);
-        _appBefore = IntPtr.Zero;
+        if (returnFocus && IsActive && _lastApp != IntPtr.Zero) NativeMethods.SetForegroundWindow(_lastApp);
         IsExpanded = false;
         _openedByHover = false;
         (Page.Content as IslandView)?.Hidden();
@@ -402,5 +404,6 @@ public partial class IslandWindow : Window
         App.Host.Tick -= OnTick;
         App.Host.Layout.Changed -= OnLayoutChanged;
         foreach (var key in _hotKeys) key.Dispose();
+        NativeMethods.UnhookWinEvent(_frontHook);
     }
 }

@@ -238,6 +238,201 @@ public class ToolSearchTests
         Assert.Equal(40, OrbitSettings.Load(path).FocusMinutes);
     }
 
+    [Fact]
+    public void OneBadEntryDoesNotCostTheList()
+    {
+        using var temp = new TempFolder();
+        var path = temp.File("settings.json", """
+            {"Snippets": [{"Shortcut": "a", "Text": 5}, {"Shortcut": "sig", "Text": "Hi"}, {"Shortcut": "\uD800", "Text": "x"}], "LauncherApps": ["C:\\a.exe", 7]}
+            """);
+        var settings = OrbitSettings.Load(path);
+        Assert.Equal([new Snippet("sig", "Hi")], settings.Snippets);
+        Assert.Equal([@"C:\a.exe"], settings.LauncherApps);
+    }
+
+    [Theory]
+    [InlineData("WorldZones", "\"\\uD800\"")]
+    [InlineData("Highlight", "\"\\uDC00x\"")]
+    [InlineData("Snippets", "\"\\uD800\"")]
+    [InlineData("OpenAIRate", "\"\\uD800\"")]
+    public void ABrokenUnicodeEscapeIsJustOneBadValue(string name, string value)
+    {
+        using var temp = new TempFolder();
+        var path = temp.File("settings.json", $$"""{"FocusMinutes": 40, "{{name}}": {{value}}}""");
+        Assert.Equal(40, OrbitSettings.Load(path).FocusMinutes);
+    }
+
+    [Fact]
+    public void ABrieflyLockedFileIsStillRead()
+    {
+        using var temp = new TempFolder();
+        var path = temp.File("settings.json", """{"FocusMinutes": 40}""");
+        using var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        var waits = 0;
+        var settings = OrbitSettings.Load(path, _ => { if (++waits == 3) held.Dispose(); });
+        Assert.Equal((3, 40, false), (waits, settings.FocusMinutes, settings.Unread));
+    }
+
+    [Fact]
+    public void SettingsThatCouldNotBeOpenedAreNeverReplaced()
+    {
+        using var temp = new TempFolder();
+        const string text = """{"Snippets": [{"Shortcut": "sig", "Text": "Hi"}]}""";
+        var path = temp.File("settings.json", text);
+        OrbitSettings settings;
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)) settings = OrbitSettings.Load(path, _ => { });
+        Assert.True(settings.Unread);
+        settings.FocusMinutes = 50;
+        settings.Save();
+        Assert.Equal(text, File.ReadAllText(path));
+        Assert.Equal([path], Directory.GetFiles(temp.Path));
+    }
+
+    [Fact]
+    public void EveryDamagedFileIsKeptUpToTheLimit()
+    {
+        using var temp = new TempFolder();
+        var path = Path.Combine(temp.Path, "settings.json");
+        for (var i = 1; i <= 7; i++)
+        {
+            File.WriteAllText(path, "{ bad " + i);
+            OrbitSettings.Load(path).Save();
+        }
+        string Kept(string name) => File.ReadAllText(Path.Combine(temp.Path, name));
+        Assert.Equal("{ bad 1", Kept("settings.damaged.json"));
+        Assert.Equal("{ bad 2", Kept("settings.damaged-2.json"));
+        Assert.Equal("{ bad 7", Kept("settings.damaged-5.json"));
+        Assert.Equal(6, Directory.GetFiles(temp.Path).Length);
+    }
+
+    [Fact]
+    public void AReadOnlyCopyDoesNotStopSaving()
+    {
+        using var temp = new TempFolder();
+        var path = temp.File("settings.json", "{ bad");
+        var older = temp.File("settings.damaged.json", "older");
+        File.SetAttributes(older, FileAttributes.ReadOnly);
+        var settings = OrbitSettings.Load(path);
+        settings.FocusMinutes = 40;
+        settings.Save();
+        File.SetAttributes(older, FileAttributes.Normal);
+        Assert.Equal(40, OrbitSettings.Load(path).FocusMinutes);
+        Assert.Equal("{ bad", File.ReadAllText(Path.Combine(temp.Path, "settings.damaged-2.json")));
+    }
+
+    [Fact]
+    public void AnOversizedFileIsSetAsideUnread()
+    {
+        using var temp = new TempFolder();
+        const int size = 9 * 1024 * 1024;
+        var path = temp.File("settings.json", """{"FocusMinutes": 40}""" + new string(' ', size));
+        var settings = OrbitSettings.Load(path);
+        Assert.Equal(25, settings.FocusMinutes);
+        settings.Save();
+        Assert.True(new FileInfo(Path.Combine(temp.Path, "settings.damaged.json")).Length > size);
+        Assert.True(new FileInfo(path).Length < 10_000);
+    }
+
+    [Fact]
+    public void ExtraSnippetsAreCappedAndTheOriginalKept()
+    {
+        using var temp = new TempFolder();
+        var many = string.Join(',', Enumerable.Range(0, 40_000).Select(i => $$"""{"Shortcut":"s{{i}}","Text":"x"}"""));
+        var path = temp.File("settings.json", $$"""{"Snippets": [{{many}}]}""");
+        var settings = OrbitSettings.Load(path);
+        Assert.Equal(SnippetList.MaxItems, settings.Snippets.Count);
+        settings.Save();
+        Assert.True(new FileInfo(Path.Combine(temp.Path, "settings.damaged.json")).Length > 1_000_000);
+    }
+
+    [Fact]
+    public void TheFullestSettingsOrbitCanWriteStillLoad()
+    {
+        using var temp = new TempFolder();
+        var path = temp.File("settings.json", "{}");
+        var settings = OrbitSettings.Load(path);
+        var text = string.Concat(Enumerable.Repeat("🚀", SnippetList.MaxText / 2));
+        settings.Snippets = [.. Enumerable.Range(0, SnippetList.MaxItems).Select(i => new Snippet($"s{i}", text))];
+        settings.LauncherApps = [.. Enumerable.Range(0, LauncherList.MaxItems).Select(i => $@"C:\{new string('日', 1000)}{i}.exe")];
+        settings.Save();
+        Assert.Equal(settings.Snippets, OrbitSettings.Load(path).Snippets);
+        Assert.False(File.Exists(Path.Combine(temp.Path, "settings.damaged.json")));
+    }
+
+    /// <summary>Follows links on a pretend disk. N: is a network drive and S: is C:\Sub.</summary>
+    private static PathState Follow(string path, out string final, params (string Path, string? Link)[] disk) =>
+        LaunchTarget.Follow(path, out final, d => d switch { "N:" => @"\\", "S:" => @"\??\C:\Sub", _ => null }, p =>
+        {
+            Assert.False(p.StartsWith(@"\\", StringComparison.Ordinal) || p.StartsWith("N:", StringComparison.Ordinal), "A network path was looked at: " + p);
+            var found = disk.FirstOrDefault(d => d.Path.Equals(p, StringComparison.OrdinalIgnoreCase));
+            return (found.Path is not null, found.Link);
+        });
+
+    [Theory]
+    [InlineData(@"\\server\share")]
+    [InlineData(@"\\?\UNC\server\share")]
+    [InlineData(@"\??\UNC\server\share")]
+    [InlineData("//server/share")]
+    [InlineData(@"N:\share")]
+    public void LinksToAnotherComputerAreFoundWithoutLookingThere(string target)
+    {
+        Assert.Equal(PathState.Network, Follow(@"C:\x\link\app.exe", out _, (@"C:\x", null), (@"C:\x\link", target)));
+        Assert.Equal(PathState.Network, Follow(@"C:\app.exe", out _, (@"C:\app.exe", target + @"\app.exe")));
+        Assert.Equal(PathState.Network, Follow(@"C:\a\app.exe", out _, (@"C:\a", @"D:\b"), (@"D:\b", target)));
+    }
+
+    [Fact]
+    public void LinksLeadToTheirRealFile()
+    {
+        Assert.Equal(PathState.Local, Follow(@"C:\x\swap.exe", out var final, (@"C:\x", null), (@"C:\x\swap.exe", @"..\y\s.bat"), (@"C:\y", null), (@"C:\y\s.bat", null)));
+        Assert.Equal(@"C:\y\s.bat", final);
+        Assert.Equal(PathState.Local, Follow(@"S:\app.exe", out final, (@"C:\Sub", @"\??\D:\Real"), (@"D:\Real", null), (@"D:\Real\app.exe", null)));
+        Assert.Equal(@"D:\Real\app.exe", final);
+        Assert.Equal(PathState.Missing, Follow(@"C:\gone.exe", out _));
+        Assert.Equal(PathState.Unknown, Follow(@"C:\a", out _, (@"C:\a", "b"), (@"C:\b", "a")));
+        Assert.Equal(PathState.Unknown, Follow(@"\\.\pipe\x", out _));
+    }
+
+    [Fact]
+    public void RealFolderLinksAreFollowed()
+    {
+        using var temp = new TempFolder();
+        var app = temp.File(@"real\app.exe", "x");
+        var junction = Path.Combine(temp.Path, "junction");
+        var make = new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{junction}\" \"{temp.Path}\\real\"") { CreateNoWindow = true };
+        using (var made = System.Diagnostics.Process.Start(make)!) made.WaitForExit();
+        Assert.Equal(PathState.Local, LaunchTarget.Follow(app, out var direct));
+        Assert.Equal(PathState.Local, LaunchTarget.Follow(Path.Combine(junction, "app.exe"), out var final));
+        Assert.Equal(direct, final);
+        Directory.Delete(junction);
+    }
+
+    [Theory]
+    [InlineData("https://example.com/a?b=c#d", true)]
+    [InlineData("steam://rungameid/10", true)]
+    [InlineData("com.epicgames.launcher://apps/x", true)]
+    [InlineData("file:///C:/s.bat", false)]
+    [InlineData("FILE:C:/s.bat", false)]
+    [InlineData("url:file:///C:/s.bat", false)]
+    [InlineData(" file:///C:/s.bat", false)]
+    [InlineData("\tfile:///C:/s.bat", false)]
+    [InlineData(@"C:\s.bat", false)]
+    [InlineData(@"\\server\s.bat", false)]
+    [InlineData("s.bat", false)]
+    [InlineData("shell:startup", false)]
+    [InlineData("javascript:x", false)]
+    [InlineData("search-ms:query=x", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void WebShortcutsOpenSitesAndAppsOnly(string? address, bool allowed) => Assert.Equal(allowed, LaunchTarget.IsWebOrAppLink(address));
+
+    [Theory]
+    [InlineData("https://example.com/App.application#App.application, Culture=neutral", true)]
+    [InlineData("file://server/share/App.application#App", false)]
+    [InlineData(@"\\server\share\App.application#App", false)]
+    [InlineData("", false)]
+    public void ClickOnceAppsComeFromTheWeb(string reference, bool allowed) => Assert.Equal(allowed, LaunchTarget.IsWebInstalled(reference));
+
     [Theory]
     [InlineData("")]
     [InlineData("null")]

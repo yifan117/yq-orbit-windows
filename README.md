@@ -27,7 +27,7 @@ Press **Ctrl+Alt+O** to open or close it from anywhere, or **Ctrl+Alt+K** to sea
 
 Type in the search box and press **Enter** to open the first match. The **Down** arrow moves to the rest. **Esc** goes back a step, then closes Orbit and returns you to the app you were using.
 
-- **Launcher** holds up to 40 apps and shortcuts on this PC. Orbit opens exactly the file you picked and never runs what you type in search. Apps on network drives, scripts and documents can't be pinned.
+- **Launcher** holds up to 40 apps and shortcuts on this PC. Orbit opens exactly the file you picked and never runs what you type in search. It follows links and shortcuts first, and refuses any that lead to another computer, a script or a document. Shortcuts to websites, Store apps and links such as `steam:` work. A shortcut can still pass its own options to the app it opens.
 - **Snippets** keeps up to 100 pieces of text, each with a short name. Type the name in search and press **Enter** to copy the text, then paste it yourself. Orbit doesn't type for you or watch your keyboard.
 - **Edit tools and tabs** chooses what My tools shows, gives a tool its own tab and changes the order. All tools and search always include everything, and you can reset both lists.
 
@@ -39,7 +39,7 @@ Orbit has no account, analytics or server of its own. These features are off unt
 - **Allowance checks** run the Codex or Claude Code program already on your PC, which contacts its own provider. Orbit never reads your sign-in details.
 - **Local history** reads token counts from Codex and Claude Code logs on your PC. Nothing is uploaded.
 
-Settings are stored in `%APPDATA%\YQ Software Solutions\Orbit`, including your pinned apps and snippets. **Snippets are saved as plain text**, so don't keep passwords in them. If Orbit finds damaged settings, it keeps a copy there as `settings.damaged.json`.
+Settings are stored in `%APPDATA%\YQ Software Solutions\Orbit`, including your pinned apps and snippets. **Snippets are saved as plain text**, so don't keep passwords in them. If Orbit finds damaged settings, it keeps what it can read and moves the original to `settings.damaged.json`, then `settings.damaged-2.json` and so on, up to five.
 
 ## Code signing policy
 

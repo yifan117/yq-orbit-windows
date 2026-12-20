@@ -99,7 +99,7 @@ internal sealed class LauncherTool : IslandView
         if (problem is null) island?.Collapse(returnFocus: false); // The app that just opened has the keyboard.
     }
 
-    private void Add()
+    private async void Add()
     {
         var programs = Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms);
         var dialog = new OpenFileDialog
@@ -111,7 +111,8 @@ internal sealed class LauncherTool : IslandView
         foreach (var folder in new[] { programs, Environment.GetFolderPath(Environment.SpecialFolder.Programs) })
             if (folder.Length > 0) dialog.CustomPlaces.Add(new FileDialogCustomPlace(folder));
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
-        var problem = Host.Launcher.Add(dialog.FileNames);
+        var (allowed, refused) = await AppLauncher.CheckAsync(dialog.FileNames);
+        var problem = Host.Launcher.Add(allowed) ?? refused;
         ToolUi.Say(_status, problem ?? Summary);
         Look();
     }

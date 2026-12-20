@@ -45,6 +45,13 @@ public sealed class OrbitSettings
     /// <summary>Set when part of the file couldn't be used, so the first save keeps a copy of it.</summary>
     private bool _damaged;
 
+    /// <summary>The file was there but couldn't be opened, so these are defaults and are never saved over it.</summary>
+    [JsonIgnore] public bool Unread { get; private set; }
+
+    /// <summary>Above the largest file Orbit writes, which is about 5 MB with every snippet full of emoji.</summary>
+    private const long MaxBytes = 8 * 1024 * 1024;
+    private const int MaxDamagedCopies = 5;
+
     private static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,
@@ -58,39 +65,69 @@ public sealed class OrbitSettings
             : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "YQ Software Solutions", "Orbit"),
         "settings.json");
 
-    public static OrbitSettings Load(string? path = null)
+    /// <param name="wait">Waits this many milliseconds between attempts. Tests replace it.</param>
+    public static OrbitSettings Load(string? path = null, Action<int>? wait = null)
     {
         path ??= DefaultPath;
         OrbitSettings? settings = null;
-        var damaged = false;
-        try
+        var (damaged, unread) = (false, false);
+        for (var attempt = 1; ; attempt++)
         {
-            if (File.Exists(path)) settings = Parse(File.ReadAllText(path), out damaged);
-        }
-        catch (Exception e) when (e is JsonException or ArgumentException or IOException or UnauthorizedAccessException)
-        {
-            damaged = true;
+            try
+            {
+                var file = new FileInfo(path);
+                if (!file.Exists) break;
+                if (file.Length > MaxBytes) damaged = true;
+                else settings = Parse(File.ReadAllText(path), out damaged);
+                break;
+            }
+            catch (Exception e) when (IsBadJson(e) || e is ArgumentException)
+            {
+                damaged = true;
+                break;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Backup, sync and antivirus programs can hold the file for a moment.
+                if (attempt < 9) { (wait ?? Thread.Sleep)(25 * attempt); continue; }
+                unread = true;
+                break;
+            }
         }
         settings ??= new();
         settings._damaged = damaged;
+        settings.Unread = unread;
         settings.Path = path;
         settings.Normalise();
         return settings;
     }
+
+    /// <summary>System.Text.Json reports half of a character pair, such as "\uD800", as an invalid operation.</summary>
+    private static bool IsBadJson(Exception e) => e is JsonException or InvalidOperationException;
 
     /// <summary>One bad value shouldn't cost the user everything else, so this keeps each setting that still reads.</summary>
     private static OrbitSettings? Parse(string json, out bool damaged)
     {
         damaged = false;
         try { return JsonSerializer.Deserialize<OrbitSettings>(json, Options); }
-        catch (JsonException) { damaged = true; }
+        catch (Exception e) when (IsBadJson(e)) { damaged = true; }
         if (JsonNode.Parse(json) is not JsonObject all) return null;
         foreach (var (name, value) in all.ToList())
         {
-            try { new JsonObject { [name] = value?.DeepClone() }.Deserialize<OrbitSettings>(Options); }
-            catch (JsonException) { all.Remove(name); }
+            if (Reads(name, value)) continue;
+            all.Remove(name);
+            if (value is not JsonArray list) continue;
+            // A list keeps the entries that still read. No list that Orbit saves has more than 1,000.
+            var kept = list.Take(1000).Where(entry => Reads(name, new JsonArray(entry?.DeepClone()))).Select(entry => entry?.DeepClone());
+            all[name] = new JsonArray([.. kept]);
         }
         return all.Deserialize<OrbitSettings>(Options);
+
+        static bool Reads(string name, JsonNode? value)
+        {
+            try { new JsonObject { [name] = value?.DeepClone() }.Deserialize<OrbitSettings>(Options); return true; }
+            catch (Exception e) when (IsBadJson(e)) { return false; }
+        }
     }
 
     public void Normalise()
@@ -114,17 +151,29 @@ public sealed class OrbitSettings
     /// <param name="wait">Waits this many milliseconds between attempts. Tests replace it.</param>
     public void Save(Action<int>? wait = null)
     {
+        if (Unread) return;
         var path = Path ?? DefaultPath;
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
-        if (_damaged && File.Exists(path)) File.Copy(path, System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path)!, "settings.damaged.json"), overwrite: true);
-        _damaged = false;
         var temp = path + ".tmp";
         File.WriteAllText(temp, JsonSerializer.Serialize(this, Options));
+        if (_damaged && File.Exists(path)) KeepDamaged(path);
+        _damaged = false;
         for (var attempt = 1; ; attempt++)
         {
             // Backup, sync and antivirus programs can hold the file for a moment.
             try { File.Move(temp, path, overwrite: true); return; }
             catch (Exception e) when (attempt < 5 && e is IOException or UnauthorizedAccessException) { (wait ?? Thread.Sleep)(20 * attempt); }
         }
+    }
+
+    /// <summary>Moves the damaged file aside. Earlier ones stay, since the first is the likeliest to hold everything.</summary>
+    private static void KeepDamaged(string path)
+    {
+        var folder = System.IO.Path.GetDirectoryName(path)!;
+        var copies = Enumerable.Range(1, MaxDamagedCopies)
+            .Select(n => System.IO.Path.Combine(folder, n == 1 ? "settings.damaged.json" : $"settings.damaged-{n}.json")).ToList();
+        var copy = copies.Find(c => !System.IO.Path.Exists(c)) ?? copies[^1];
+        if (File.Exists(copy)) File.SetAttributes(copy, FileAttributes.Normal);
+        File.Move(path, copy, overwrite: true);
     }
 }

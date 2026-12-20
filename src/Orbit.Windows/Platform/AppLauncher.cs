@@ -24,10 +24,9 @@ internal static class AppLauncher
     public static Task<string?> OpenAsync(string saved) => OnOwnThread(() =>
     {
         var name = LauncherList.DisplayName(saved);
-        // Checked again here, because the drive may have changed since it was pinned.
-        if (LauncherList.Check(saved, out var path) is { } problem) return problem;
-        if (!LauncherList.IsOnThisPC(path)) return "Orbit only opens apps on this PC.";
-        if (!File.Exists(path)) return $"Couldn’t find {name}. It may have been moved or uninstalled.";
+        // Checked again here, because the file, its links or the drive may have changed since it was pinned.
+        if (LaunchCheck.Check(saved).Problem is { } problem) return problem;
+        var path = Path.GetFullPath(saved);
         try
         {
             // Start in the app's own folder, not Orbit's. A shortcut can still name its own.
@@ -39,6 +38,13 @@ internal static class AppLauncher
         catch (Exception e) when (e is Win32Exception or IOException or InvalidOperationException) { return $"Windows couldn’t open {name}."; }
     });
 
+    /// <summary>The paths that can be pinned, and the first reason another can't.</summary>
+    public static Task<(List<string> Allowed, string? Problem)> CheckAsync(IReadOnlyList<string> paths) => OnOwnThread(() =>
+    {
+        var problems = paths.Select(p => LaunchCheck.Check(p).Problem).ToList();
+        return (paths.Where((_, i) => problems[i] is null).ToList(), problems.Find(p => p is not null));
+    });
+
     /// <summary>The icon, if it has been read already.</summary>
     public static ImageSource? CachedIcon(string path) => Icons.GetValueOrDefault(path);
 
@@ -48,17 +54,16 @@ internal static class AppLauncher
         var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var path in paths)
         {
-            if (!LauncherList.IsOnThisPC(path) || !File.Exists(path)) continue;
+            var result = LaunchCheck.Check(path);
+            if (result.Missing) continue;
             found.Add(path);
-            if (!Icons.ContainsKey(path)) Icons[path] = ReadIcon(path);
+            if (result.Icon && !Icons.ContainsKey(path)) Icons[path] = ReadIcon(path);
         }
         return found;
     });
 
     private static ImageSource? ReadIcon(string path)
     {
-        // A web shortcut can name an icon on another computer, so it gets Orbit's own.
-        if (Path.GetExtension(path).ToLowerInvariant() is not (".exe" or ".lnk")) return null;
         try
         {
             using var icon = System.Drawing.Icon.ExtractAssociatedIcon(path);

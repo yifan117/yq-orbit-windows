@@ -87,6 +87,22 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool SetForegroundWindow(IntPtr window);
 
+    public delegate void WinEventProc(IntPtr hook, uint kind, IntPtr window, int item, int child, uint thread, uint time);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr module, WinEventProc changed, uint process, uint thread, uint flags);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool UnhookWinEvent(IntPtr hook);
+
+    /// <summary>Calls back on this thread when another app's window comes to the front. Keep the callback alive until it's unhooked.</summary>
+    public static IntPtr WatchForeground(WinEventProc changed)
+    {
+        const uint foreground = 3, outOfContext = 0, skipOwnProcess = 2;
+        return SetWinEventHook(foreground, foreground, IntPtr.Zero, changed, 0, 0, outOfContext | skipOwnProcess);
+    }
+
     public static void MoveWindow(IntPtr window, int x, int y)
     {
         const uint noSize = 0x1, noZOrder = 0x4, noActivate = 0x10;

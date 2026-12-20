@@ -24,7 +24,7 @@ public sealed class LauncherList
 
     /// <summary>
     /// Why a path can't be pinned, or null when it can. This looks at the text only, so it never touches a drive
-    /// or a network. <see cref="IsOnThisPC"/> catches drive letters that lead to another computer.
+    /// or a network. <see cref="LaunchTarget"/> finds out where the path really leads.
     /// </summary>
     public static string? Check(string? raw, out string path)
     {
