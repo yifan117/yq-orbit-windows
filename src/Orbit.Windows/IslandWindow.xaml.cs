@@ -7,6 +7,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Orbit.Core;
@@ -233,6 +234,7 @@ public partial class IslandWindow : Window
         // Long names may not all fit, so the widest pinned tools show just their icon.
         var room = Panel.Width - Panel.Padding.Left - Panel.Padding.Right - 8;
         var icon = Width(_tabButtons[settings]);
+        MarkSettingsTab(App.Host.Updates.HasNews);
         var needed = _tabButtons.Values.Sum(Width);
         foreach (var button in _tabButtons.Where(t => IsTool(t.Key)).Select(t => t.Value).OrderByDescending(Width).ToList())
         {
@@ -301,7 +303,38 @@ public partial class IslandWindow : Window
         PillIcon.Text = glyph;
         PillText.Text = text;
         HeaderText.Text = text;
+        ShowUpdateDot(App.Host.Updates.HasNews);
         if (IsExpanded) (Page.Content as IslandView)?.Refresh();
+    }
+
+    private void ShowUpdateDot(bool show)
+    {
+        if (show == (PillDot.Visibility == Visibility.Visible)) return;
+        PillDot.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        AutomationProperties.SetHelpText(Pill, show ? "An Orbit update is available" : "");
+        if (_tabButtons.Count > 0) MarkSettingsTab(show);
+    }
+
+    /// <summary>Puts a dot beside the gear while there's a newer version. The tab bar can be rebuilt at any time.</summary>
+    private void MarkSettingsTab(bool show)
+    {
+        var settings = _tabButtons[ToolRegistry.Page(IslandTab.Settings).TabId];
+        settings.Content = null;
+        if (show)
+        {
+            var dot = new Ellipse { Width = 6, Height = 6 };
+            dot.SetResourceReference(Ellipse.FillProperty, "Accent");
+            settings.Content = dot;
+        }
+        settings.ToolTip = show ? "Settings, update available" : "Settings";
+        AutomationProperties.SetHelpText(settings, show ? "An Orbit update is available" : "");
+    }
+
+    /// <summary>Opens Settings at the notes for the newer version.</summary>
+    public void ReviewUpdate()
+    {
+        Expand(IslandTab.Settings);
+        (Page.Content as SettingsView)?.ShowReview();
     }
 
     /// <summary>One thing at a time: a timer first, then Awake, then music.</summary>
@@ -345,6 +378,7 @@ public partial class IslandWindow : Window
         Item("Search tools", SearchTools, "Ctrl+Alt+K");
         foreach (var page in ToolRegistry.PagesWithoutTabs(App.Host.Layout.Tabs)) Item(page.Name, () => Expand(page.Tab));
         Item("Settings", () => Expand(IslandTab.Settings));
+        if (App.Host.Updates.HasNews) Item("Review update", ReviewUpdate);
         menu.Items.Add(new Separator());
         if (!_docked) Item("Return to the top", ReturnToTop);
         Item("Orbit website", () => Shell.Open("https://getorbitmac.com/"));
@@ -358,7 +392,8 @@ public partial class IslandWindow : Window
         base.OnKeyDown(e);
         if (e.Handled || e.Key != Key.Escape || !IsExpanded) return;
         e.Handled = true;
-        if (Page.Content is not ToolsView tools || !tools.StepBack()) Collapse();
+        if (Page.Content is SettingsView { InReview: true } settings) settings.CloseReview();
+        else if (Page.Content is not ToolsView tools || !tools.StepBack()) Collapse();
     }
 
     private void OnDrag(object sender, DragEventArgs e)

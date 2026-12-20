@@ -50,6 +50,8 @@ public sealed class OrbitHost : IDisposable
         Media.Changed += () => Changed?.Invoke();
         Volumes = new AppVolumeService();
         Usage = new TokenHistoryScanner();
+        Updates = new UpdateService(dispatcher, Settings, Save);
+        Updates.Changed += () => Changed?.Invoke();
 
         _tick = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) =>
         {
@@ -71,6 +73,7 @@ public sealed class OrbitHost : IDisposable
     public MediaService Media { get; }
     public AppVolumeService Volumes { get; }
     public TokenHistoryScanner Usage { get; }
+    public UpdateService Updates { get; }
 
     /// <summary>Raised when anything shown in the collapsed island may have changed.</summary>
     public event Action? Changed;
@@ -82,6 +85,7 @@ public sealed class OrbitHost : IDisposable
     public async Task StartAsync()
     {
         _tick.Start();
+        Updates.Start();
         await Media.StartAsync();
     }
 
@@ -124,6 +128,7 @@ public sealed class OrbitHost : IDisposable
         Media.Dispose();
         Volumes.Dispose();
         ClipboardWatcher.Dispose();
+        Updates.Dispose();
         Save();
     }
 }

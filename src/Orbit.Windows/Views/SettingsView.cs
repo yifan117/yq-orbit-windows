@@ -14,6 +14,9 @@ public sealed class SettingsView : IslandView
     private readonly StackPanel _colours = new() { Orientation = Orientation.Horizontal };
     private readonly OrbitSwitch _startup;
     private readonly OrbitSwitch _clipboard;
+    private readonly UpdateSection _updates;
+    private readonly UpdateReview _review;
+    private readonly StackPanel _settings = new();
     private readonly TextBlock _shortcuts = Ui.Text("", "Caption");
 
     public SettingsView(IslandWindow island)
@@ -34,13 +37,16 @@ public sealed class SettingsView : IslandView
             _colours.Children.Add(button);
         }
 
-        var root = new StackPanel();
+        _updates = new UpdateSection(ShowReview);
+        _review = new UpdateReview(CloseReview);
+        var root = _settings;
         root.Children.Add(Ui.Row(Ui.Text("Highlight colour"), _colours));
         root.Children.Add(Switch("Open Orbit on hover", Host.Settings.OpenOnHover, on => Host.Settings.OpenOnHover = on));
         root.Children.Add(_startup = Switch("Open Orbit when I sign in to Windows", StartupRegistration.IsEnabled(), StartupRegistration.Set));
         root.Children.Add(_clipboard = Switch("Remember copied text", Host.Settings.ClipboardHistory, Host.SetClipboardHistory));
         root.Children.Add(Switch("24-hour world clocks", Host.Settings.TwentyFourHour, on => Host.Settings.TwentyFourHour = on));
         root.Children.Add(Ui.Row(Ui.Text("Tabs and tools"), Ui.Button("Edit tools and tabs", island.EditTools, "Link")));
+        root.Children.Add(_updates);
         _shortcuts.Margin = new Thickness(0, 8, 0, 8);
         root.Children.Add(_shortcuts);
 
@@ -49,6 +55,24 @@ public sealed class SettingsView : IslandView
             Ui.Button("Website", () => Shell.Open("https://getorbitmac.com/"), "Link"),
             Ui.Button("Quit Orbit", () => ((App)Application.Current).Quit(), "Link")));
         Content = root;
+    }
+
+    public bool InReview => ReferenceEquals(Content, _review);
+
+    /// <summary>Replaces the settings with the release notes until Back or Esc.</summary>
+    public void ShowReview()
+    {
+        if (Host.Updates.Available is null) return;
+        Content = _review;
+        Refresh();
+        Dispatcher.InvokeAsync(_review.FocusBack, System.Windows.Threading.DispatcherPriority.Input);
+    }
+
+    public void CloseReview()
+    {
+        Content = _settings;
+        _updates.Refresh();
+        Dispatcher.InvokeAsync(_updates.FocusCheck, System.Windows.Threading.DispatcherPriority.Input);
     }
 
     private static OrbitSwitch Switch(string label, bool on, Action<bool> change)
@@ -70,6 +94,8 @@ public sealed class SettingsView : IslandView
 
     public override void Refresh()
     {
+        if (InReview && Host.Updates.Available is null) CloseReview(); // A later check found it was withdrawn.
+        if (InReview) _review.Refresh(); else _updates.Refresh();
         foreach (Button button in _colours.Children)
         {
             var dot = (Ellipse)button.Content;
