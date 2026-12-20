@@ -37,6 +37,10 @@ Type in the search box and press **Enter** to open the first match. The **Down**
 
 ![Finding World clocks by typing timezone, the launcher, and editing tabs](docs/quick-search.png)
 
+On Windows 11, **Liquid glass** in Settings blurs what is behind Orbit. It is off until you turn it on. Windows draws the blur, so Orbit never sees your screen. Orbit goes back to its solid look when transparency effects are off, or when you use a contrast theme, energy saver or Remote Desktop.
+
+![Orbit's solid look above its liquid glass look, over light, dark and busy backgrounds](docs/images/liquid-glass.png)
+
 The first time you open Orbit, a short guide shows where it lives, its shortcuts and the private features you can turn on. You can skip it, or see it again with **Show guide** in Settings.
 
 ![Orbit's three-step guide, with every private feature turned off](docs/first-run-guide.png)

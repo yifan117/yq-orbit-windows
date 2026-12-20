@@ -67,9 +67,25 @@ internal static partial class NativeMethods
 
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int width, int height, uint flags);
+    public static partial bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int width, int height, uint flags);
+
+    /// <summary>Whether this session is being used over Remote Desktop now. It changes when someone connects or returns to the PC.</summary>
+    public static bool IsRemoteSession => GetSystemMetrics(0x1000) != 0;
+
+    [LibraryImport("user32.dll")]
+    private static partial int GetSystemMetrics(int index);
 
     public static Point Cursor() => GetCursorPos(out var point) ? point : default;
+
+    /// <summary>Where the pointer was when the message being handled was sent.</summary>
+    public static Point MessagePoint()
+    {
+        var at = GetMessagePos();
+        return new Point((short)(at & 0xFFFF), (short)(at >> 16));
+    }
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetMessagePos();
 
     /// <summary>The usable area of the display at a point, or the nearest one if that display is gone.</summary>
     public static Core.ScreenArea AreaAt(Point point)
@@ -125,6 +141,25 @@ internal static partial class NativeMethods
         const uint noSize = 0x1, noZOrder = 0x4, noActivate = 0x10;
         SetWindowPos(window, IntPtr.Zero, x, y, 0, 0, noSize | noZOrder | noActivate);
     }
+
+    public const int WM_WINDOWPOSCHANGING = 0x0046;
+    public const int WM_WINDOWPOSCHANGED = 0x0047;
+    public const uint SWP_NOSIZE = 0x1;
+    public const uint SWP_NOMOVE = 0x2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct WindowPos
+    {
+        public IntPtr Window, After;
+        public int Left, Top, Width, Height;
+        public uint Flags;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr window, out Core.ScreenArea rect);
+
+    public static Core.ScreenArea Bounds(IntPtr window) => GetWindowRect(window, out var rect) ? rect : default;
 
     // Power requests show up by name in `powercfg /requests`, unlike SetThreadExecutionState.
     public const uint POWER_REQUEST_CONTEXT_VERSION = 0;

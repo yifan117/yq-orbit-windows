@@ -23,9 +23,8 @@ public partial class IslandWindow
         _guide ??= new GuideView(this, FinishGuide);
         if (ReferenceEquals(Page.Content, _guide)) return;
         (Page.Content as IslandView)?.Hidden();
-        TabStrip.Visibility = Visibility.Collapsed;
-        Page.Content = _guide;
-        _guide.Shown();
+        _guide.Shown(); // Fills in the step, so the page is laid out once at its full height.
+        ChangePage(_guide, forwards: true, tabs: false);
     }
 
     private void FinishGuide()

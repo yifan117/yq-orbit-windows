@@ -5,35 +5,54 @@
         ShowInTaskbar="False" ShowActivated="False" Topmost="True" AllowDrop="True" SizeToContent="WidthAndHeight"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
         FontFamily="{StaticResource UiFont}" FontSize="13" Foreground="{StaticResource Ink}">
-    <Grid VerticalAlignment="Top" HorizontalAlignment="Center">
+    <Grid x:Name="Root" VerticalAlignment="Top" HorizontalAlignment="Center" SizeChanged="OnRootResized">
 
-        <Button x:Name="Pill" Click="OnPillClick" MouseEnter="OnPillEnter" MouseLeave="OnPillLeave" PreviewMouseLeftButtonDown="OnGrab"
+        <!-- The outline, drawn separately so it can move between the pill and the panel without laying either out again. -->
+        <Canvas IsHitTestVisible="False">
+            <Border x:Name="Surface" Background="{StaticResource Island}" BorderBrush="{StaticResource CardHover}">
+                <Border x:Name="Glow" BorderBrush="{StaticResource GlassGlow}" Visibility="Collapsed">
+                    <Border x:Name="InnerGlow" BorderBrush="{StaticResource GlassGlow}" Opacity="0.5" />
+                </Border>
+            </Border>
+        </Canvas>
+
+        <Button x:Name="Pill" VerticalAlignment="Top" HorizontalAlignment="Center" Click="OnPillClick" MouseEnter="OnPillEnter" MouseLeave="OnPillLeave" PreviewMouseLeftButtonDown="OnGrab"
                 AutomationProperties.Name="Open Orbit" Cursor="Hand" FocusVisualStyle="{x:Null}" Foreground="{StaticResource Ink}">
             <Button.Template>
                 <ControlTemplate TargetType="Button">
-                    <Border Background="{StaticResource Island}" CornerRadius="{DynamicResource PillCorners}" Padding="10,0" Height="32"
-                            BorderThickness="{DynamicResource Edge}" BorderBrush="{StaticResource CardHover}">
+                    <Border Background="Transparent" Padding="10,0" Height="32"
+                            BorderThickness="{DynamicResource Edge}" BorderBrush="Transparent">
                         <ContentPresenter VerticalAlignment="Center" />
                     </Border>
                 </ControlTemplate>
             </Button.Template>
+            <Button.RenderTransform>
+                <TranslateTransform x:Name="PillOffset" />
+            </Button.RenderTransform>
             <DockPanel Width="170">
-                <ContentControl x:Name="PillMark" DockPanel.Dock="Left" Focusable="False" />
+                <ContentControl x:Name="PillMark" DockPanel.Dock="Left" Focusable="False" RenderTransformOrigin="0.5,0.5">
+                    <ContentControl.RenderTransform>
+                        <ScaleTransform x:Name="PillMarkScale" />
+                    </ContentControl.RenderTransform>
+                </ContentControl>
                 <Ellipse x:Name="PillDot" DockPanel.Dock="Left" Width="6" Height="6" Margin="6,0,0,0" VerticalAlignment="Center"
                          Fill="{DynamicResource Accent}" Visibility="Collapsed" />
-                <TextBlock x:Name="PillIcon" DockPanel.Dock="Right" Style="{StaticResource Icon}" FontSize="13"
-                           Foreground="{DynamicResource Accent}" />
+                <Grid DockPanel.Dock="Right">
+                    <Ellipse x:Name="PillHalo" Width="26" Height="26" Margin="-8" Fill="{DynamicResource AccentSoft}" Opacity="0" />
+                    <TextBlock x:Name="PillIcon" Style="{StaticResource Icon}" FontSize="13" Foreground="{DynamicResource Accent}"
+                               RenderTransformOrigin="0.5,0.5">
+                        <TextBlock.RenderTransform>
+                            <ScaleTransform x:Name="PillIconScale" />
+                        </TextBlock.RenderTransform>
+                    </TextBlock>
+                </Grid>
                 <TextBlock x:Name="PillText" Margin="8,0" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"
                            TextAlignment="Right" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Accent}" />
             </DockPanel>
         </Button>
 
-        <Border x:Name="Panel" Visibility="Collapsed" Background="{StaticResource Island}" CornerRadius="{DynamicResource PanelCorners}"
-                BorderThickness="{DynamicResource Edge}" BorderBrush="{StaticResource CardHover}"
-                Width="560" Padding="18,6,18,16" RenderTransformOrigin="0.5,0">
-            <Border.RenderTransform>
-                <ScaleTransform x:Name="PanelScale" />
-            </Border.RenderTransform>
+        <Border x:Name="Panel" Visibility="Collapsed" Background="Transparent" VerticalAlignment="Top"
+                BorderThickness="{DynamicResource Edge}" BorderBrush="Transparent" Width="560" Padding="18,6,18,16">
             <DockPanel>
                 <DockPanel DockPanel.Dock="Top" Height="32" Background="Transparent" PreviewMouseLeftButtonDown="OnGrab">
                     <Button DockPanel.Dock="Right" Style="{StaticResource Chip}" Click="OnCollapse" Width="40" MinHeight="24" Height="24"
@@ -54,7 +73,21 @@
                 <Border x:Name="TabStrip" DockPanel.Dock="Top" Background="{StaticResource Card}" CornerRadius="12" Padding="4" Margin="0,8,0,14">
                     <DockPanel x:Name="Tabs" LastChildFill="False" />
                 </Border>
-                <ContentControl x:Name="Page" Focusable="False" />
+                <Grid>
+                    <!-- The last page while it fades out. It takes no space and ignores input. -->
+                    <Canvas IsHitTestVisible="False">
+                        <ContentControl x:Name="LeavingPage" Focusable="False">
+                            <ContentControl.RenderTransform>
+                                <TranslateTransform x:Name="LeavingOffset" />
+                            </ContentControl.RenderTransform>
+                        </ContentControl>
+                    </Canvas>
+                    <ContentControl x:Name="Page" Focusable="False">
+                        <ContentControl.RenderTransform>
+                            <TranslateTransform x:Name="PageOffset" />
+                        </ContentControl.RenderTransform>
+                    </ContentControl>
+                </Grid>
             </DockPanel>
         </Border>
 

@@ -14,6 +14,7 @@ public sealed class SettingsView : IslandView
     private readonly StackPanel _colours = new() { Orientation = Orientation.Horizontal };
     private readonly OrbitSwitch _startup;
     private readonly OrbitSwitch _clipboard;
+    private readonly TextBlock _glassNote = Ui.Text("", "Caption");
     private readonly UpdateSection _updates;
     private readonly UpdateReview _review;
     private readonly StackPanel _settings = new();
@@ -41,6 +42,13 @@ public sealed class SettingsView : IslandView
         _review = new UpdateReview(CloseReview);
         var root = _settings;
         root.Children.Add(Ui.Row(Ui.Text("Highlight colour"), _colours));
+        root.Children.Add(Switch("Liquid glass", Host.Settings.LiquidGlass, on =>
+        {
+            Host.Settings.LiquidGlass = on;
+            _island.UpdateGlass();
+            Refresh();
+        }));
+        root.Children.Add(_glassNote);
         root.Children.Add(Switch("Open Orbit on hover", Host.Settings.OpenOnHover, on => Host.Settings.OpenOnHover = on));
         root.Children.Add(_startup = Switch("Open Orbit when I sign in to Windows", StartupRegistration.IsEnabled(), StartupRegistration.Set));
         root.Children.Add(_clipboard = Switch("Remember copied text", Host.Settings.ClipboardHistory, Host.SetClipboardHistory));
@@ -95,6 +103,8 @@ public sealed class SettingsView : IslandView
 
     public override void Refresh()
     {
+        _glassNote.Text = _island.GlassNote;
+        _glassNote.Visibility = _glassNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (InReview && Host.Updates.Available is null) CloseReview(); // A later check found it was withdrawn.
         if (InReview) _review.Refresh(); else _updates.Refresh();
         foreach (Button button in _colours.Children)

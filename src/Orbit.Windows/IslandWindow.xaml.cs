@@ -5,8 +5,6 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
-using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using Microsoft.Win32;
@@ -69,7 +67,7 @@ public partial class IslandWindow : Window
         DragOver += OnDrag;
         DragLeave += (_, _) => DropHint.Visibility = Visibility.Collapsed;
         Drop += OnDrop;
-        SizeChanged += (_, _) => Place();
+        StartMotion();
         Loaded += (_, _) =>
         {
             // Windows creates the window at its usual minimum height, taller than the pill. Fit it again.
@@ -97,6 +95,9 @@ public partial class IslandWindow : Window
         var style = NativeMethods.GetWindowLongPtr(source.Handle, NativeMethods.GWL_EXSTYLE).ToInt64();
         style = (style | (long)NativeMethods.WS_EX_TOOLWINDOW) & ~(long)NativeMethods.WS_EX_APPWINDOW;
         NativeMethods.SetWindowLongPtr(source.Handle, NativeMethods.GWL_EXSTYLE, new IntPtr(style));
+
+        source.AddHook(OnWindowMessage);
+        UpdateGlass();
 
         // When a click opens Orbit, the app before it is no longer in front, so keep track as the user moves around.
         RememberApp(NativeMethods.GetForegroundWindow());
@@ -145,19 +146,22 @@ public partial class IslandWindow : Window
     {
         var wasExpanded = IsExpanded;
         IsExpanded = true;
-        if (!wasExpanded)
-        {
-            ChooseDirection();
-            if (_tabButtons.Count == 0) BuildTabs(); // Left until now, so starting in the background stays light.
-        }
+        if (!_motion.Mounted) ChooseDirection(); // Not when reopening part-way through a close.
         _openedByHover = false;
         Visibility = Visibility.Visible;
-        Pill.Visibility = Visibility.Collapsed;
-        Panel.Visibility = Visibility.Visible;
-        var target = tab ?? _tab;
-        if (tab is null && App.Host.Settings.ShowGuide) OpenGuide();
-        else if (!wasExpanded || target != _tab || Page.Content is GuideView) Show(target);
-        if (!wasExpanded) Animate();
+        if (!wasExpanded) BeginOpening();
+        try
+        {
+            if (_tabButtons.Count == 0) BuildTabs(); // Left until now, so starting in the background stays light.
+            var target = tab ?? _tab;
+            if (tab is null && App.Host.Settings.ShowGuide) OpenGuide();
+            else if (!wasExpanded || target != _tab || Page.Content is GuideView) Show(target);
+        }
+        finally
+        {
+            // Even if a page fails, never leave a panel that can't be seen.
+            if (!wasExpanded) FinishLayout();
+        }
         if (!activate) return;
         RememberApp(NativeMethods.GetForegroundWindow());
         Activate();
@@ -173,23 +177,12 @@ public partial class IslandWindow : Window
     public void Collapse(bool returnFocus = true)
     {
         if (!IsExpanded) return;
+        IsExpanded = false; // First, so keys stop reaching the panel.
         if (returnFocus && IsActive && _lastApp != IntPtr.Zero) NativeMethods.SetForegroundWindow(_lastApp);
-        IsExpanded = false;
         _openedByHover = false;
         (Page.Content as IslandView)?.Hidden();
-        Panel.Visibility = Visibility.Collapsed;
-        Pill.Visibility = Visibility.Visible;
+        BeginClosing();
         UpdateNow();
-    }
-
-    private void Animate()
-    {
-        if (!SystemParameters.ClientAreaAnimation) return; // Windows' "Animation effects" setting.
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var duration = TimeSpan.FromMilliseconds(160);
-        PanelScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.6, 1, duration) { EasingFunction = ease });
-        PanelScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.8, 1, duration) { EasingFunction = ease });
-        Panel.BeginAnimation(OpacityProperty, new DoubleAnimation(0.2, 1, duration));
     }
 
     private ToolsView Tools => (ToolsView)View(IslandTab.Tools);
@@ -213,11 +206,14 @@ public partial class IslandWindow : Window
 
     private void Show(IslandTab tab)
     {
+        var forwards = Page.Content is GuideView || Order(tab) > Order(_tab);
         _tab = tab;
         var view = View(tab);
-        if (!ReferenceEquals(Page.Content, view)) (Page.Content as IslandView)?.Hidden();
-        Page.Content = view;
-        TabStrip.Visibility = Visibility.Visible;
+        if (!ReferenceEquals(Page.Content, view))
+        {
+            (Page.Content as IslandView)?.Hidden();
+            ChangePage(view, forwards);
+        }
         if (IsExpanded) view.Shown();
         SelectTab();
     }
@@ -300,6 +296,13 @@ public partial class IslandWindow : Window
         _selectingTab = false;
     }
 
+    /// <summary>Where a page's tab is, so pages slide the right way. Settings and pages without a tab come last.</summary>
+    private static int Order(IslandTab tab)
+    {
+        var at = App.Host.Layout.Tabs.ToList().IndexOf(ToolRegistry.Page(tab).TabId);
+        return at < 0 ? int.MaxValue : at;
+    }
+
     private void OnTick()
     {
         // Step aside for full-screen video, games and presentations.
@@ -374,10 +377,16 @@ public partial class IslandWindow : Window
 
     private void OnPillEnter(object sender, MouseEventArgs e)
     {
+        ShowPillHover(true);
         if (App.Host.Settings.OpenOnHover) _hoverOpen.Start();
     }
 
-    private void OnPillLeave(object sender, MouseEventArgs e) => _hoverOpen.Stop();
+    private void OnPillLeave(object sender, MouseEventArgs e)
+    {
+        ShowPillHover(false);
+        _hoverOpen.Stop();
+    }
+
     private void OnCollapse(object sender, RoutedEventArgs e) => Collapse();
 
     private void OnMenu(object sender, RoutedEventArgs e)
@@ -448,6 +457,8 @@ public partial class IslandWindow : Window
     {
         base.OnClosing(e);
         (Page.Content as IslandView)?.Hidden();
+        StopMotion();
+        CloseGlass();
         SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
         SystemEvents.UserPreferenceChanged -= OnPreferenceChanged;
         App.Host.Changed -= UpdateNow;
