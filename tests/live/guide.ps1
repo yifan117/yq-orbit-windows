@@ -1,7 +1,8 @@
 # Checks the first-run guide in the running app, with settings in a temporary folder.
-# It uses the keyboard and needs Orbit to be closed first:  ./tests/live/guide.ps1 -Exe path\to\Orbit.exe
+# It types, and on a computer someone is using that could reach another app, so it only runs in GitHub Actions.
 param([Parameter(Mandatory)][string]$Exe, [string]$Screens)
 $ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true') { throw 'This test uses the keyboard, so it only runs in GitHub Actions.' }
 . "$PSScriptRoot\ui.ps1"
 if (Orbit-Open) { 'Orbit is already open. Nothing was run.'; exit 75 }
 $Exe = (Resolve-Path $Exe).Path
@@ -33,7 +34,7 @@ function Tabs-Shown { $null -ne (Find-Control (& $win) 'Music') }
 function Only-Tabs { Until 4000 { (Tabs-Shown) -and !(Guide-Shown) } }
 function Pill-Shown { Until 4000 { Find-Control (& $win) 'Open Orbit' } }
 function Screen($name) { if ($Screens) { Start-Sleep -Milliseconds 400; Save-Screen (& $win) (Join-Path $Screens "$name.png") } }
-# Someone may be using this PC, so never type into another app. Orbit's global shortcuts work from anywhere.
+# Never types into another app. Orbit's global shortcuts work from anywhere.
 function Type-Key($key) {
     if (!(Until 1500 { try { $A::FocusedElement.Current.ProcessId -eq $script:p.Id } catch { } })) { throw 'Another app has the keyboard, so the test stopped' }
     Send-Keys $key
