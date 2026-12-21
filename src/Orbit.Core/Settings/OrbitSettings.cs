@@ -44,6 +44,9 @@ public sealed class OrbitSettings
     public List<string>? FavouriteTools { get; set; }
     public List<string> LauncherApps { get; set; } = [];
     public List<Snippet> Snippets { get; set; } = [];
+    public double PrompterSpeed { get; set; } = PrompterScroll.DefaultSpeed;
+    /// <summary>Null when the stopwatch is at zero.</summary>
+    public LapTimerState? Stopwatch { get; set; }
 
     /// <summary>The first-run guide hasn't been finished or skipped. Settings saved by an earlier version leave this off.</summary>
     public bool ShowGuide { get; set; }
@@ -153,6 +156,7 @@ public sealed class OrbitSettings
         LauncherApps = [.. new LauncherList(apps).Items];
         Snippets = [.. new SnippetList(snippets).Items];
         _damaged |= LauncherApps.Count < apps.Count || Snippets.Count < snippets.Count;
+        PrompterSpeed = new PrompterScroll(PrompterSpeed).Speed;
         FocusMinutes = Math.Clamp(FocusMinutes, 1, Timers.IntervalTimer.MaxFocusMinutes);
         BreakMinutes = Math.Clamp(BreakMinutes, 1, Timers.IntervalTimer.MaxBreakMinutes);
         if (FocusHistory.Count > 1000) FocusHistory = FocusHistory.TakeLast(1000).ToList();

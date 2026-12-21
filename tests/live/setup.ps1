@@ -268,7 +268,7 @@ Check 'settings are kept by default' ((Get-Content $settings -Raw | ConvertFrom-
 Remove-Item $app -Recurse
 $null = Run-Quietly $Setup $quiet
 [IO.File]::WriteAllText("$data\my notes.txt", 'mine')
-foreach ($name in 'settings.json.tmp', 'settings.damaged.json', 'settings.damaged-2.json', 'settings.damaged-3.json', 'settings.damaged-4.json', 'settings.damaged-5.json', 'updates.json', 'updates.json.tmp', 'errors.log') { [IO.File]::WriteAllText("$data\$name", '') }
+foreach ($name in 'settings.json.tmp', 'settings.damaged.json', 'settings.damaged-2.json', 'settings.damaged-3.json', 'settings.damaged-4.json', 'settings.damaged-5.json', 'note.txt', 'note.txt.tmp', 'note.txt.new', 'note.kept.txt', 'note.kept-2.txt', 'note.kept-3.txt', 'note.kept-4.txt', 'note.kept-5.txt', 'updates.json', 'updates.json.tmp', 'errors.log') { [IO.File]::WriteAllText("$data\$name", '') }
 $updates = "$local\YQ Software Solutions\Orbit\Updates"
 $download = "$updates\$([guid]::NewGuid().ToString('N'))"
 $null = New-Item -ItemType Directory $download, "$updates\mine"

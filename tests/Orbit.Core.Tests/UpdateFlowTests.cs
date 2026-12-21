@@ -13,9 +13,18 @@ public sealed class UpdateFlowTests : IDisposable
     private readonly ECDsa _key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
     private readonly TestClock _clock = new(new DateTimeOffset(2026, 12, 20, 9, 0, 0, TimeSpan.Zero));
     private readonly byte[] _installer = RandomNumberGenerator.GetBytes(300_000);
-    private readonly UpdateSource _source;
+    private UpdateSource _source;
 
-    public UpdateFlowTests() => _source = new UpdateSource(_server.Handler, _clock, TimeSpan.FromSeconds(1));
+    public UpdateFlowTests() => _source = Source(15); // Plenty, because a busy build computer can take a second to answer.
+
+    private UpdateSource Source(double stall) => new(_server.Handler, _clock, TimeSpan.FromSeconds(stall));
+
+    /// <summary>For tests where the server stops answering, so they don't take long.</summary>
+    private void GiveUpAfter(double seconds)
+    {
+        _source.Dispose();
+        _source = Source(seconds);
+    }
 
     public void Dispose()
     {
@@ -203,6 +212,7 @@ public sealed class UpdateFlowTests : IDisposable
     [Fact]
     public async Task ACutOffDownloadIsDeletedAndCanBeTriedAgain()
     {
+        GiveUpAfter(3);
         _server.Publish("0.1.0-beta.2", _installer, _key);
         var address = $"{UpdateServer.AssetHost}/0.1.0-beta.2/{UpdateManifest.InstallerName}?sig=1";
         var good = _server.Replies[address];
@@ -254,6 +264,7 @@ public sealed class UpdateFlowTests : IDisposable
     [Fact]
     public async Task AReplyThatTricklesInIsCutOff()
     {
+        GiveUpAfter(1);
         _server.Replies[UpdateServer.Feed] = new(200, new byte[10_000], Drip: true);
         Assert.Equal(CheckOutcome.Offline, await Updater().CheckAsync(default).WaitAsync(TimeSpan.FromSeconds(30)));
     }
@@ -354,6 +365,7 @@ public sealed class UpdateFlowTests : IDisposable
     public async Task ADownloadThatNeverAnswersIsGivenUp()
     {
         _server.Publish("0.1.0-beta.2", _installer, _key);
+        GiveUpAfter(2);
         _server.Replies[$"{UpdateServer.AssetHost}/0.1.0-beta.2/{UpdateManifest.InstallerName}?sig=1"] = new(200, _installer, Silent: true);
         await Assert.ThrowsAsync<HttpRequestException>(() => PrepareAsync().WaitAsync(TimeSpan.FromSeconds(30)));
         NothingLeft();
