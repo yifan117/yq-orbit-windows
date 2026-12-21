@@ -34,10 +34,13 @@ internal sealed class PrompterTool : IslandView
     private readonly TextBlock _status = ToolUi.Status();
     private string _note = "";
     private TimeSpan _drawn;
+    private readonly Func<bool> _animate;
     private bool _watching;
 
-    public PrompterTool()
+    /// <param name="animate">Whether to scroll rather than turn pages. Tests replace it.</param>
+    public PrompterTool(Func<bool>? animate = null)
     {
+        _animate = animate ?? (() => Motion.Enabled);
         _script.RenderTransform = _place;
         var canvas = new Canvas { ClipToBounds = true, Background = Brushes.Transparent };
         canvas.Children.Add(_script);
@@ -114,7 +117,7 @@ internal sealed class PrompterTool : IslandView
     private void Pause()
     {
         if (!_scroll.Running) return;
-        if (!Motion.Enabled) _scroll.MoveTo(_scroll.Shown(Viewport, LineHeight, animate: false)); // Stay on the page being read.
+        if (!_animate()) _scroll.MoveTo(_scroll.Shown(Viewport, LineHeight, animate: false)); // Stay on the page being read.
         _scroll.Pause();
         Update();
     }
@@ -155,7 +158,7 @@ internal sealed class PrompterTool : IslandView
         if (_scroll.Running) Draw(); else Update();
     }
 
-    private void Draw() => _place.Y = -_scroll.Shown(Viewport, LineHeight, Motion.Enabled);
+    private void Draw() => _place.Y = -_scroll.Shown(Viewport, LineHeight, _animate());
 
     private void Update()
     {

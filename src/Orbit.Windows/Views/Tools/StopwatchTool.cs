@@ -75,6 +75,12 @@ internal sealed class StopwatchTool : IslandView
         root.Children.Add(list);
         Content = root;
         KeyDown += OnKey;
+        // After a restart of Windows it has just gone by the date and time. Save the new start, so the next opening doesn't again.
+        if (_timer.Running && _timer.State?.Boot != Host.Settings.Stopwatch?.Boot)
+        {
+            Host.Settings.Stopwatch = _timer.State;
+            Host.Save();
+        }
         DrawLaps();
         Update();
         Tell(null);

@@ -118,16 +118,35 @@ public sealed class NoteFileTests : IDisposable
     }
 
     [Fact]
-    public void KeepsTheFirstFourAndTheLatest()
+    public void NeverReplacesAKeptCopy()
     {
         var note = Open();
-        for (var i = 1; i <= NoteFile.MaxKept + 2; i++)
+        for (var i = 1; i <= NoteFile.MaxKept; i++)
         {
             File.WriteAllText(Note, $"other {i}");
             File.SetLastWriteTimeUtc(Note, DateTime.UtcNow.AddMinutes(i));
             Assert.True(Write(note, $"mine {i}"));
         }
-        Assert.Equal(["other 1", "other 2", "other 3", "other 4", "other 7"], Enumerable.Range(1, 5).Select(n => File.ReadAllText(Kept(n))));
+        File.WriteAllText(Note, "other 6");
+        _waits.Clear();
+        Assert.False(Write(note, "mine 6", last: true));
+        Assert.True(note.NoRoom);
+        Assert.Empty(_waits); // Waiting wouldn't help.
+        Assert.Equal(["other 1", "other 2", "other 3", "other 4", "other 5"], Enumerable.Range(1, 5).Select(n => File.ReadAllText(Kept(n))));
+        Assert.Equal("other 6", File.ReadAllText(Note));
+
+        note = Open(); // The typed text outlasts Orbit, even if the other program writes again.
+        File.WriteAllText(Note, "other 7");
+        File.SetLastWriteTimeUtc(Note, DateTime.UtcNow.AddMinutes(9));
+        note = Open();
+        Assert.Equal("mine 6", note.Text);
+        Assert.False(Write(note, "mine 7"));
+        Assert.Equal("mine 7", Open().Text);
+
+        File.Delete(Kept(2));
+        Assert.True(note.Save());
+        Assert.False(note.NoRoom);
+        Assert.Equal(["other 1", "other 7", "other 3", "other 4", "other 5"], Enumerable.Range(1, 5).Select(n => File.ReadAllText(Kept(n))));
         Assert.Equal("mine 7", File.ReadAllText(Note));
     }
 
@@ -216,11 +235,108 @@ public sealed class NoteFileTests : IDisposable
     }
 
     [Fact]
-    public void AnOlderLeftoverIsIgnored()
+    public void AnUnfinishedSaveIsFoundEvenIfTheNoteWasWrittenLater()
     {
-        File.WriteAllText(Note + ".tmp", "old");
-        File.SetLastWriteTimeUtc(Note + ".tmp", DateTime.UtcNow.AddMinutes(-1));
-        File.WriteAllText(Note, "current");
-        Assert.Equal("current", Open().Text);
+        var note = Open();
+        Assert.True(Write(note, "one"));
+        using (new FileStream(Note, FileMode.Open, FileAccess.Read, FileShare.Read)) Assert.False(Write(note, "typed in Orbit", last: true));
+        File.WriteAllText(Note, "saved by the other program");
+        File.SetLastWriteTimeUtc(Note, DateTime.UtcNow.AddMinutes(1));
+
+        note = Open();
+        Assert.Equal("typed in Orbit", note.Text);
+        Assert.True(Write(note, "typed in Orbit, and more"));
+        Assert.Equal("saved by the other program", File.ReadAllText(Kept()));
+        Assert.Equal(["note.kept.txt", "note.txt"], Files());
+    }
+
+    [Fact]
+    public void AnUnfinishedSaveThatIsInUseIsNotOverwritten()
+    {
+        File.WriteAllText(Note, "one");
+        File.WriteAllText(Note + ".tmp", "two");
+        NoteFile note;
+        using (new FileStream(Note + ".tmp", FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            note = Open();
+            Assert.True(note.Unread);
+            Assert.NotEmpty(_waits);
+        }
+        Assert.True(Write(note, "three")); // Nothing to save, because it can't be changed yet.
+        Assert.Equal("two", File.ReadAllText(Note + ".tmp"));
+        note.Load();
+        Assert.Equal("two", note.Text);
+        Assert.True(note.Save());
+        Assert.Equal("one", File.ReadAllText(Kept()));
+    }
+
+    [Fact]
+    public void ASaveAnotherProgramBlocksDoesNotDeleteTheLastOne()
+    {
+        var note = Open();
+        File.WriteAllText(Note + ".tmp", "earlier");
+        using (new FileStream(Note + ".tmp", FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete)) Assert.False(Write(note, "later"));
+        Assert.Equal("earlier", File.ReadAllText(Note + ".tmp"));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void AnUnfinishedSaveCutInsideACharacterKeepsTheRest(int missing)
+    {
+        File.WriteAllText(Note, "old");
+        var typed = string.Concat(Enumerable.Repeat("新", 20_000)); // More bytes than the limit has characters.
+        File.WriteAllBytes(Note + ".tmp", Encoding.UTF8.GetBytes(typed)[..^missing]);
+        var note = Open();
+        Assert.Equal(typed[..^1], note.Text);
+        Assert.True(note.Save());
+        Assert.Equal("old", File.ReadAllText(Kept()));
+        Assert.Equal(["note.kept.txt", "note.txt"], Files());
+    }
+
+    public static readonly TheoryData<byte[]> DamagedLeftovers = new()
+    {
+        new byte[] { (byte)'a', 0xFF, (byte)'b' },
+        Encoding.UTF8.GetBytes(new string('x', NoteFile.MaxLength + 1)),
+        Encoding.UTF8.GetBytes(new string('\0', NoteFile.MaxLength) + "text after it"),
+    };
+
+    [Theory]
+    [MemberData(nameof(DamagedLeftovers))]
+    public void ADamagedLeftoverIsMovedAsideWhole(byte[] bytes)
+    {
+        File.WriteAllText(Note, "note");
+        File.WriteAllBytes(Note + ".tmp", bytes);
+        var note = Open();
+        Assert.Equal(("note", false, "note.kept.txt"), (note.Text, note.Unsaved, note.Kept));
+        Assert.Equal(bytes, File.ReadAllBytes(Kept()));
+
+        for (var n = 2; n <= NoteFile.MaxKept; n++) File.WriteAllText(Kept(n), "");
+        File.WriteAllBytes(Note + ".tmp", bytes);
+        note = Open();
+        Assert.True(note.Unread && note.NoRoom);
+        Assert.Equal(bytes, File.ReadAllBytes(Note + ".tmp"));
+        File.Delete(Kept(3));
+        note.Load();
+        Assert.False(note.Unread || note.NoRoom);
+        Assert.Equal("note", note.Text);
+        Assert.Equal(bytes, File.ReadAllBytes(Kept(3)));
+    }
+
+    [Fact]
+    public void AReadOnlyNoteIsLeftAloneUntilItCanBeSaved()
+    {
+        File.WriteAllText(Note, "one");
+        var note = Open();
+        File.SetAttributes(Note, FileAttributes.ReadOnly);
+        try
+        {
+            Assert.False(Write(note, "two", last: true));
+            Assert.Equal("one", File.ReadAllText(Note));
+            Assert.Equal("two", Open().Text);
+        }
+        finally { File.SetAttributes(Note, FileAttributes.Normal); }
+        Assert.True(note.Save());
+        Assert.Equal(["note.txt"], Files());
     }
 }

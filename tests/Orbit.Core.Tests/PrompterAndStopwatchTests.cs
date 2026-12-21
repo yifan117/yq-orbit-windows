@@ -203,9 +203,16 @@ public class LapTimerTests
         Pass(1);
         Assert.Equal(101_000, timer.Elapsed);
 
+        // Its state now belongs to this run of Windows, so once saved, opening it again doesn't go by the date.
+        timer = Reopen(timer);
+        ChangeDate(TimeSpan.FromHours(5));
+        Pass(1);
+        timer = Reopen(timer);
+        Assert.Equal(102_000, timer.Elapsed);
+
         RestartWindows(0);
         ChangeDate(TimeSpan.FromDays(-3)); // The date is now before it started. It never loses time it had.
-        Assert.Equal(100_000, new LapTimer(Clock, timer.State).Elapsed);
+        Assert.Equal(102_000, new LapTimer(Clock, timer.State).Elapsed);
     }
 
     [Fact]

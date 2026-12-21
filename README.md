@@ -41,7 +41,7 @@ Type in the search box and press **Enter** to open the first match. The **Down**
 
 - **Quick notes** keeps one plain-text note of up to 50,000 characters. It saves within a second of a change, and again when you leave the page or quit.
 - **Prompter** scrolls that note as a script while you read. **Space** reads or pauses, **Up** and **Down** move a line, **Left** and **Right** change the speed, and **Home** goes back to the top. It keeps going while you use another app and never takes the keyboard. With Windows' animation effects off, it turns a page at a time instead of scrolling.
-- **Stopwatch** keeps up to 100 laps. It keeps counting while Orbit is closed and while your PC sleeps, and changing the PC's date or time doesn't affect it. If Windows restarts while it's running, it goes by the date and time for that gap.
+- **Stopwatch** keeps up to 100 laps. It keeps counting while Orbit is closed and while your PC sleeps, and changing the PC's date or time doesn't affect it. If Windows restarts while it's running, it goes by the date and time until you next open Stopwatch, then counts as before.
 
 ![A note, the same note in Prompter, and a stopwatch with three laps](docs/notes-prompter-stopwatch.png)
 
@@ -70,7 +70,7 @@ Orbit has no account, analytics or server of its own. These features are off unt
 
 Settings are stored in `%APPDATA%\YQ Software Solutions\Orbit`, including your pinned apps and snippets. **Snippets and your quick note are saved as plain text and aren't encrypted**, so don't keep passwords in them. If Orbit finds damaged settings, it keeps what it can read and moves the original to `settings.damaged.json`, then `settings.damaged-2.json` and so on, up to five.
 
-The note has its own file there, `note.txt`. If that file is damaged, too long or changed by another app while Orbit is open, Orbit moves it to `note.kept.txt` before saving over it, then to `note.kept-2.txt` and so on, up to five.
+The note has its own file there, `note.txt`. If that file is damaged, too long or changed by another app while Orbit is open, Orbit moves it to `note.kept.txt` before saving over it, then to `note.kept-2.txt` and so on, up to five. It never replaces one of these. Once there are five, Orbit tells you and stops saving over the note until you move or delete one. Until then, what you type is in `note.txt.tmp`.
 
 ## Code signing policy
 

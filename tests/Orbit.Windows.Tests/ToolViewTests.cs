@@ -25,6 +25,13 @@ public sealed class HostedFactAttribute : FactAttribute
     }
 }
 
+/// <summary>An app that can announce its own end without ending.</summary>
+internal sealed class TestApp : Application
+{
+    public void Quit() => OnExit(null!);
+    public void SignOut() => OnSessionEnding(null!);
+}
+
 /// <summary>Orbit's app and host on their own thread, with settings in a temporary folder.</summary>
 public sealed class OrbitFixture : IDisposable
 {
@@ -41,7 +48,7 @@ public sealed class OrbitFixture : IDisposable
             try
             {
                 // Orbit's look without its App class, whose startup would open Orbit and take the keyboard.
-                var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                var app = new TestApp { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 app.Resources.MergedDictionaries.Add(new() { Source = new Uri("pack://application:,,,/Orbit;component/Theme.xaml") });
                 App.Host = new OrbitHost(app.Dispatcher, OrbitSettings.Load());
                 App.Host.Settings.ShowGuide = false;
@@ -182,6 +189,109 @@ public sealed class ToolViewTests(OrbitFixture orbit) : IClassFixture<OrbitFixtu
     });
 
     [Fact]
+    public void TheNoteIsSavedWhenOrbitQuitsOrWindowsSignsOut() => orbit.Run(() =>
+    {
+        var app = (TestApp)Application.Current;
+        SharedNote.Set("Typed just before quitting");
+        app.Quit();
+        Assert.Equal("Typed just before quitting", File.ReadAllText(Note));
+        SharedNote.Set("Typed just before signing out");
+        app.SignOut();
+        Assert.Equal("Typed just before signing out", File.ReadAllText(Note));
+        SharedNote.Save(); // Stops its timer.
+    });
+
+    [Fact]
+    public void ANoteThatCannotBeOpenedCannotBeTypedInto() => orbit.Run(() =>
+    {
+        SharedNote.Set("Precious");
+        SharedNote.Save();
+        NotesTool view;
+        using (new FileStream(Note, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            SharedNote.Load();
+            view = new NotesTool();
+        }
+        InWindow(view, () =>
+        {
+            var box = All<TextBox>(view).Single();
+            Assert.True(box.IsReadOnly);
+            Assert.True(Says(view, "couldn’t open your note"));
+            var before = GetForegroundWindow();
+            box.Focusable = false; // It would take the keyboard, which only the GitHub test may do.
+            Click(view, "Try again");
+            Assert.Equal(before, GetForegroundWindow());
+            Assert.False(box.IsReadOnly);
+            Assert.Equal("Precious", box.Text);
+            Assert.False(box.CanUndo); // Undo can't empty it.
+        });
+        Assert.Equal("Precious", File.ReadAllText(Note));
+    });
+
+    [Fact]
+    public void TheNoteSaysWhenThereIsNoRoomToKeepAnotherVersion() => orbit.Run(() =>
+    {
+        var kept = Enumerable.Range(1, NoteFile.MaxKept).Select(n => Path.Combine(orbit.Folder, n == 1 ? "note.kept.txt" : $"note.kept-{n}.txt")).ToList();
+        var view = new NotesTool();
+        InWindow(view, () =>
+        {
+            var box = All<TextBox>(view).Single();
+            box.Text = "Mine";
+            SharedNote.Save();
+            kept.ForEach(k => File.WriteAllText(k, k));
+            File.WriteAllText(Note, "From another program");
+            box.Text = "Mine, longer";
+            Assert.True(Until(() => Says(view, "there are already 5")));
+            var status = All<TextBlock>(view).Single(t => t.Text.Contains("there are already 5"));
+            Assert.True(status.TextWrapping == TextWrapping.Wrap && status.TextTrimming == TextTrimming.None);
+            Assert.True(status.TranslatePoint(new Point(0, status.ActualHeight), view).Y <= view.ActualHeight + 1);
+            Assert.Equal("From another program", File.ReadAllText(Note));
+            File.Delete(kept[4]);
+            Assert.True(Until(() => File.ReadAllText(Note) == "Mine, longer")); // By itself.
+            Assert.Equal("From another program", File.ReadAllText(kept[4]));
+            Assert.True(Until(() => Says(view, "kept as note.kept-5.txt")));
+        });
+        kept.ForEach(File.Delete);
+    });
+
+    [Fact]
+    public void APasteThatIsCutShortSaysSoUntilTheNextChange() => orbit.Run(() =>
+    {
+        var view = new NotesTool();
+        InWindow(view, () =>
+        {
+            var box = All<TextBox>(view).Single();
+            // What a paste does, without the clipboard.
+            box.Text = "";
+            var pasted = new string('a', NoteFile.MaxLength + 1);
+            box.RaiseEvent(new DataObjectPastingEventArgs(new DataObject(DataFormats.UnicodeText, pasted), false, DataFormats.UnicodeText));
+            box.Text = pasted[..NoteFile.MaxLength];
+            Assert.True(Until(() => File.Exists(Note) && new FileInfo(Note).Length == NoteFile.MaxLength && Says(view, "· Saved")));
+            Assert.True(Says(view, "only the first part was pasted"));
+            box.Text = pasted[..10];
+            Assert.False(Says(view, "only the first part was pasted"));
+        });
+    });
+
+    [Fact]
+    public void ThePrompterTurnsPagesWithAnimationsOff() => orbit.Run(() =>
+    {
+        SharedNote.Set(string.Join("\n", Enumerable.Range(1, 40).Select(n => $"Line {n} of the script")));
+        App.Host.Settings.PrompterSpeed = 90;
+        var view = new PrompterTool(() => false);
+        InWindow(view, () =>
+        {
+            var stage = All<UserControl>(view).Single(c => AutomationProperties.GetName(c) == "Script");
+            var place = (TranslateTransform)All<TextBlock>(stage).First(t => t.Text.StartsWith("Line 1 ")).RenderTransform;
+            var places = new HashSet<double>();
+            Press(stage, Key.Space);
+            Assert.True(Until(() => { places.Add(place.Y); return places.Count == 2; }));
+            Assert.Contains(0, places);
+            Assert.True(places.Min() < -70, $"It moved {-places.Min()}, which is less than a page.");
+        });
+    });
+
+    [Fact]
     public void ThePrompterReadsPausesAndRestarts() => orbit.Run(() =>
     {
         SharedNote.Set(string.Join("\n", Enumerable.Range(1, 40).Select(n => $"Line {n} of the script")));
@@ -263,6 +373,12 @@ public sealed class ToolViewTests(OrbitFixture orbit) : IClassFixture<OrbitFixtu
             Click(view, "Undo");
             Assert.True(Says(view, "Lap 1"));
             Click(view, "Resume");
+
+            view.Hidden();
+            var time = All<TextBlock>(view).First(t => t.FontSize == 38);
+            var shown = time.Text;
+            Wait(0.4);
+            Assert.Equal(shown, time.Text); // Nothing draws while it can't be seen.
         });
 
         // Orbit quits and opens again.
@@ -276,6 +392,22 @@ public sealed class ToolViewTests(OrbitFixture orbit) : IClassFixture<OrbitFixtu
             Click(view, "Stop");
             Click(view, "Reset");
         });
+    });
+
+    [Fact]
+    public void TheStopwatchGoesByTheDateOnlyOnceAfterWindowsRestarts() => orbit.Run(() =>
+    {
+        var now = UptimeClock.Now();
+        App.Host.Settings.Stopwatch = new(5_000, true, now.Uptime + 1_000_000, now.Now.AddSeconds(-100), now.Boot - 1, [2_000]);
+        App.Host.Save();
+        _ = new StopwatchTool(); // Opening it is enough. Orbit could close without another word.
+        var saved = OrbitSettings.Load().Stopwatch!;
+        Assert.Equal((now.Boot, true), (saved.Boot, saved.Running));
+        Assert.InRange(saved.Banked, 105_000, 110_000);
+        Assert.InRange(saved.Uptime, now.Uptime, now.Uptime + 5_000);
+        Assert.Equal([2_000], saved.Laps!);
+        App.Host.Settings.Stopwatch = null;
+        App.Host.Save();
     });
 
     [HostedFact]

@@ -5,6 +5,7 @@ namespace Orbit.Core.Tools;
 /// <summary>
 /// One plain-text note, kept in its own file so writing it never touches the settings. It is not encrypted.
 /// A file Orbit can't fully read, or that something else changed, is moved aside before Orbit writes over it.
+/// Files moved aside are never replaced. When there's no room for another, nothing is saved over until there is.
 /// </summary>
 public sealed class NoteFile
 {
@@ -42,6 +43,12 @@ public sealed class NoteFile
     /// <summary>The name of the last file moved aside, or null.</summary>
     public string? Kept { get; private set; }
 
+    /// <summary>
+    /// Another version needs keeping, but there are already <see cref="MaxKept"/>. Until one is moved or deleted, the note
+    /// stays as it is and new text waits in the unfinished save, or <see cref="Unread"/> is set.
+    /// </summary>
+    public bool NoRoom { get; private set; }
+
     public bool Unsaved => !Unread && !string.Equals(Text, _saved, StringComparison.Ordinal);
 
     /// <summary>Reads the file. Text that hasn't been saved yet is never replaced.</summary>
@@ -59,7 +66,7 @@ public sealed class NoteFile
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 // Backup, sync and antivirus programs can hold the file for a moment.
-                if (attempt < QuickAttempts) { _wait(30 * attempt); continue; }
+                if (attempt < QuickAttempts && !NoRoom) { _wait(30 * attempt); continue; }
                 Unread = true;
                 return;
             }
@@ -68,39 +75,49 @@ public sealed class NoteFile
 
     private void Read()
     {
+        NoRoom = false;
         var stamp = Stamp(_path);
-        var note = stamp is null ? (Text: "", Whole: true) : Read(_path);
+        var note = stamp is null ? (Text: "", Whole: true, All: true) : Read(_path);
         // Orbit's last save may have been written but never moved into place, because the file was in use or the PC stopped.
-        var newer = Stamp(Temp) is { } temp && (stamp is null || temp.Written > stamp.Value.Written) ? ReadTemp() : null;
-        if (newer is not null && note.Text.StartsWith(newer, StringComparison.Ordinal)) newer = null; // Cut short, or the same.
+        // Every save that works takes this file away, so it's text the note never got, even if the note was written later.
+        var unfinished = Stamp(Temp) is null ? null : ReadTemp();
+        if (unfinished is not null && note.Text.StartsWith(unfinished, StringComparison.Ordinal)) unfinished = null; // Cut short, or the same.
         _stamp = stamp;
         _saved = note.Text;
-        _setAside = stamp is not null && (!note.Whole || newer is not null);
+        _setAside = stamp is not null && (!note.Whole || unfinished is not null);
         Incomplete = !note.Whole;
-        Text = newer ?? note.Text;
+        Text = unfinished ?? note.Text;
     }
 
+    /// <summary>
+    /// The text of an unfinished save. One that stopped partway can end inside a character or in null characters, and neither
+    /// holds any text. Anything else that can't be shown in full isn't from a save, so it's moved aside.
+    /// </summary>
     private string? ReadTemp()
     {
-        try { return Read(Temp) is { Whole: true, Text: var text } ? text : null; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+        var (text, whole, all) = Read(Temp);
+        if (whole) return text;
+        var cut = text.EndsWith('\uFFFD') ? text[..^1] : text;
+        if (all && !cut.Contains('\uFFFD')) return cut;
+        SetAside(Temp);
+        return null;
     }
 
-    /// <summary>Reads no more than the limit, whatever the size of the file.</summary>
-    private static (string Text, bool Whole) Read(string path)
+    /// <summary>Reads no more than the limit, whatever the size of the file. All is false if there was more.</summary>
+    private static (string Text, bool Whole, bool All) Read(string path)
     {
         try { return Read(path, Strict); }
-        catch (DecoderFallbackException) { return (Read(path, Lenient).Text, false); }
+        catch (DecoderFallbackException) { return Read(path, Lenient) with { Whole = false }; }
     }
 
-    private static (string Text, bool Whole) Read(string path, Encoding encoding)
+    private static (string Text, bool Whole, bool All) Read(string path, Encoding encoding)
     {
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         using var reader = new StreamReader(file, encoding, detectEncodingFromByteOrderMarks: true);
         var buffer = new char[MaxLength + 1];
         var read = new string(buffer, 0, reader.ReadBlock(buffer));
         var text = Fit(read);
-        return (text, text.Length == read.Length);
+        return (text, text.Length == read.Length, read.Length <= MaxLength);
     }
 
     /// <summary>Drops null characters, which a file can be full of after a power cut, and anything past the limit.</summary>
@@ -131,7 +148,7 @@ public sealed class NoteFile
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                if (!last || attempt >= PatientAttempts) return false;
+                if (!last || NoRoom || attempt >= PatientAttempts) return false;
                 _wait(25 * attempt);
             }
         }
@@ -139,10 +156,12 @@ public sealed class NoteFile
 
     private void Write(string text)
     {
+        NoRoom = false;
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+        var file = new FileStream(Temp, FileMode.Create, FileAccess.Write, FileShare.None);
         try
         {
-            using var file = new FileStream(Temp, FileMode.Create, FileAccess.Write, FileShare.None);
+            using var _ = file;
             file.Write(Lenient.GetBytes(text));
             file.Flush(flushToDisk: true); // Otherwise a power cut can leave the right size but no text.
         }
@@ -152,7 +171,7 @@ public sealed class NoteFile
             try { File.Delete(Temp); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             throw;
         }
-        if (File.Exists(_path) && (_setAside || ChangedElsewhere())) SetAside();
+        if (File.Exists(_path) && (_setAside || ChangedElsewhere())) SetAside(_path);
         File.Move(Temp, _path, overwrite: true);
         _saved = text;
         _setAside = false;
@@ -163,18 +182,22 @@ public sealed class NoteFile
     private bool ChangedElsewhere()
     {
         if (Stamp(_path) == _stamp) return false;
-        var (text, whole) = Read(_path);
+        var (text, whole, _) = Read(_path);
         return !whole || text != _saved;
     }
 
-    /// <summary>Moves the file aside. Earlier ones stay, since the first is the likeliest to hold everything.</summary>
-    private void SetAside()
+    /// <summary>Moves a file aside, never over another one.</summary>
+    private void SetAside(string path)
     {
         var (folder, name) = (Path.GetDirectoryName(_path)!, Path.GetFileNameWithoutExtension(_path));
-        var copies = Enumerable.Range(1, MaxKept).Select(n => Path.Combine(folder, n == 1 ? $"{name}.kept.txt" : $"{name}.kept-{n}.txt")).ToList();
-        var copy = copies.Find(c => !Path.Exists(c)) ?? copies[^1];
-        if (File.Exists(copy)) File.SetAttributes(copy, FileAttributes.Normal);
-        File.Move(_path, copy, overwrite: true);
+        var copy = Enumerable.Range(1, MaxKept).Select(n => Path.Combine(folder, n == 1 ? $"{name}.kept.txt" : $"{name}.kept-{n}.txt"))
+            .FirstOrDefault(c => !Path.Exists(c));
+        if (copy is null)
+        {
+            NoRoom = true;
+            throw new IOException($"There are already {MaxKept} kept notes.");
+        }
+        File.Move(path, copy);
         Kept = Path.GetFileName(copy);
     }
 
