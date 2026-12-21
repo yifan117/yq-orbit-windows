@@ -433,6 +433,7 @@ begin
   DeleteFile(SettingsFolder + '\settings.damaged-5.json');
   DeleteFile(SettingsFolder + '\note.txt');
   DeleteFile(SettingsFolder + '\note.txt.tmp');
+  DeleteFile(SettingsFolder + '\note.txt.new');
   DeleteFile(SettingsFolder + '\note.kept.txt');
   DeleteFile(SettingsFolder + '\note.kept-2.txt');
   DeleteFile(SettingsFolder + '\note.kept-3.txt');

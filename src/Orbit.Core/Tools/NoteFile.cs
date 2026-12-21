@@ -21,6 +21,7 @@ public sealed class NoteFile
     private string _saved = "";
     private (DateTime Written, long Length)? _stamp;
     private bool _setAside;
+    private (string Text, DateTime Written, long Length)? _waiting; // What the unfinished save is known to hold.
 
     /// <param name="wait">Waits this many milliseconds between attempts. Tests replace it.</param>
     public NoteFile(string path, Action<int>? wait = null)
@@ -31,6 +32,9 @@ public sealed class NoteFile
     }
 
     private string Temp => _path + ".tmp";
+
+    /// <summary>Where text is first written. It's never read, because it may be cut short.</summary>
+    private string New => _path + ".new";
 
     public string Text { get; private set; } = "";
 
@@ -76,11 +80,12 @@ public sealed class NoteFile
     private void Read()
     {
         NoRoom = false;
+        _waiting = null;
         var stamp = Stamp(_path);
         var note = stamp is null ? (Text: "", Whole: true, All: true) : Read(_path);
         // Orbit's last save may have been written but never moved into place, because the file was in use or the PC stopped.
         // Every save that works takes this file away, so it's text the note never got, even if the note was written later.
-        var unfinished = Stamp(Temp) is null ? null : ReadTemp();
+        var unfinished = Stamp(Temp) is { } left ? ReadTemp(left) : null;
         if (unfinished is not null && note.Text.StartsWith(unfinished, StringComparison.Ordinal)) unfinished = null; // Cut short, or the same.
         _stamp = stamp;
         _saved = note.Text;
@@ -93,10 +98,14 @@ public sealed class NoteFile
     /// The text of an unfinished save. One that stopped partway can end inside a character or in null characters, and neither
     /// holds any text. Anything else that can't be shown in full isn't from a save, so it's moved aside.
     /// </summary>
-    private string? ReadTemp()
+    private string? ReadTemp((DateTime Written, long Length) stamp)
     {
         var (text, whole, all) = Read(Temp);
-        if (whole) return text;
+        if (whole)
+        {
+            _waiting = (text, stamp.Written, stamp.Length);
+            return text;
+        }
         var cut = text.EndsWith('\uFFFD') ? text[..^1] : text;
         if (all && !cut.Contains('\uFFFD')) return cut;
         SetAside(Temp);
@@ -158,7 +167,23 @@ public sealed class NoteFile
     {
         NoRoom = false;
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-        var file = new FileStream(Temp, FileMode.Create, FileAccess.Write, FileShare.None);
+        // A blocked save is tried every second, and this may be the only copy of the text, so leave it alone if it's right.
+        if (_waiting is null || _waiting != Waiting(text)) WriteTemp(text);
+        if (File.Exists(_path) && (_setAside || ChangedElsewhere())) SetAside(_path);
+        File.Move(Temp, _path, overwrite: true);
+        _waiting = null;
+        _saved = text;
+        _setAside = false;
+        Incomplete = false;
+        _stamp = Stamp(_path);
+    }
+
+    private (string Text, DateTime Written, long Length)? Waiting(string text) => Stamp(Temp) is { } stamp ? (text, stamp.Written, stamp.Length) : null;
+
+    /// <summary>Replaces the unfinished save in one step, so the earlier one lasts until this one is whole.</summary>
+    private void WriteTemp(string text)
+    {
+        var file = new FileStream(New, FileMode.Create, FileAccess.Write, FileShare.None);
         try
         {
             using var _ = file;
@@ -168,15 +193,11 @@ public sealed class NoteFile
         catch (IOException)
         {
             // Don't leave half a note behind when the disk is full.
-            try { File.Delete(Temp); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            try { File.Delete(New); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             throw;
         }
-        if (File.Exists(_path) && (_setAside || ChangedElsewhere())) SetAside(_path);
-        File.Move(Temp, _path, overwrite: true);
-        _saved = text;
-        _setAside = false;
-        Incomplete = false;
-        _stamp = Stamp(_path);
+        File.Move(New, Temp, overwrite: true);
+        _waiting = Waiting(text);
     }
 
     private bool ChangedElsewhere()

@@ -323,6 +323,76 @@ public sealed class NoteFileTests : IDisposable
         Assert.Equal(bytes, File.ReadAllBytes(Kept(3)));
     }
 
+    /// <summary>A note whose saves are blocked, with "typed" waiting in the unfinished save, dated 2020.</summary>
+    private NoteFile Blocked(bool reopened)
+    {
+        for (var n = 1; n <= NoteFile.MaxKept; n++) File.WriteAllText(Kept(n), $"kept {n}");
+        var note = Open();
+        File.WriteAllText(Note, "other");
+        Assert.False(Write(note, "typed"));
+        File.SetLastWriteTimeUtc(Note + ".tmp", Old);
+        return reopened ? Open() : note;
+    }
+
+    private static readonly DateTime Old = new(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public void ABlockedSaveLeavesTheWaitingTextAlone()
+    {
+        var note = Blocked(reopened: true);
+        Assert.False(note.Save());
+        Assert.False(note.Save(last: true));
+        Assert.Equal(Old, File.GetLastWriteTimeUtc(Note + ".tmp"));
+        File.Delete(Kept(1));
+        Assert.True(note.Save());
+        Assert.Equal("typed", File.ReadAllText(Note));
+        Assert.Equal("other", File.ReadAllText(Kept()));
+        Assert.False(File.Exists(Note + ".tmp"));
+        Assert.True(Write(note, "next"));
+        Assert.Equal("next", File.ReadAllText(Note));
+    }
+
+    [Fact]
+    public void ARepeatedSaveInTheSameRunLeavesTheWaitingTextAlone()
+    {
+        var note = Blocked(reopened: false);
+        Assert.False(note.Save()); // Its date was changed, so it's written again, once.
+        var written = File.GetLastWriteTimeUtc(Note + ".tmp");
+        Assert.NotEqual(Old, written);
+        Thread.Sleep(30);
+        Assert.False(note.Save());
+        Assert.Equal(written, File.GetLastWriteTimeUtc(Note + ".tmp"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("altered")]
+    [InlineData("TYPED")] // The same length.
+    public void WaitingTextThatWasRemovedOrChangedIsWrittenAgain(string? changed)
+    {
+        var note = Blocked(reopened: true);
+        if (changed is null) File.Delete(Note + ".tmp"); else File.WriteAllText(Note + ".tmp", changed);
+        Assert.False(note.Save());
+        Assert.Equal("typed", File.ReadAllText(Note + ".tmp"));
+        File.Delete(Kept(1));
+        Assert.True(note.Save());
+        Assert.Equal("typed", File.ReadAllText(Note));
+    }
+
+    [Fact]
+    public void AnEditThatCannotBeWrittenKeepsTheWaitingText()
+    {
+        var note = Blocked(reopened: true);
+        using (new FileStream(Note + ".new", FileMode.Create, FileAccess.Write, FileShare.None)) Assert.False(Write(note, "typed more"));
+        Assert.Equal("typed", File.ReadAllText(Note + ".tmp"));
+        Assert.False(note.Save());
+        Assert.Equal("typed more", File.ReadAllText(Note + ".tmp"));
+        Assert.False(File.Exists(Note + ".new"));
+
+        File.WriteAllText(Note + ".new", "typ"); // Orbit stopped partway through the next one.
+        Assert.Equal("typed more", Open().Text);
+    }
+
     [Fact]
     public void AReadOnlyNoteIsLeftAloneUntilItCanBeSaved()
     {
