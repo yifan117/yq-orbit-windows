@@ -10,7 +10,7 @@ namespace Orbit.Windows.Platform;
 /// Makes new files that Windows deletes by itself unless they're finished, so a crash can't leave part of one behind.
 /// The finished file is renamed through the handle that wrote it, so nothing can be swapped in between.
 /// </summary>
-internal sealed partial class SafeCalls : FileCalls
+internal partial class SafeCalls : FileCalls
 {
     private const int Rename = 3, Disposition = 4;
 
@@ -22,28 +22,34 @@ internal sealed partial class SafeCalls : FileCalls
         var handle = CreateFile(FileGuard.Raw(path), readWriteDelete, 0, IntPtr.Zero, createNew, normal, IntPtr.Zero);
         if (handle.IsInvalid) throw Failed();
         if (downloaded) DownloadMark.Add(path); // Before the next line, which stops anything else being opened by name.
-        DeleteOnClose(handle, true); // A drive that can't do this still gets the ordinary clean-up.
-        return new FileStream(handle, FileAccess.ReadWrite);
+        // A drive that can't do this still gets the ordinary clean-up.
+        return new Unfinished(handle, DeleteOnClose(handle, true));
     }
 
     public override void Finish(FileStream file, string path, string target)
     {
         var handle = file.SafeFileHandle;
-        DeleteOnClose(handle, false);
+        // A file still marked would vanish when it's closed. NTFS won't rename one, but another kind of drive might.
+        if (!DeleteOnClose(handle, false) && file is Unfinished { Marked: true }) throw Failed();
         if (NameFile(handle, FileGuard.Raw(target))) return;
         var problem = Failed();
         DeleteOnClose(handle, true);
         throw problem;
     }
 
-    private static unsafe void DeleteOnClose(SafeFileHandle file, bool delete)
+    private sealed class Unfinished(SafeFileHandle handle, bool marked) : FileStream(handle, FileAccess.ReadWrite)
+    {
+        public bool Marked => marked;
+    }
+
+    protected virtual unsafe bool DeleteOnClose(SafeFileHandle file, bool delete)
     {
         var flag = (byte)(delete ? 1 : 0);
-        SetFileInformationByHandle(file, Disposition, &flag, 1);
+        return SetFileInformationByHandle(file, Disposition, &flag, 1);
     }
 
     /// <summary>Fails if the name is taken, because the first field of the request, "replace", stays zero.</summary>
-    private static unsafe bool NameFile(SafeFileHandle file, string target)
+    protected virtual unsafe bool NameFile(SafeFileHandle file, string target)
     {
         // Flags, then the folder's handle, both zero, then the name's length in bytes and the name.
         var lengthAt = 2 * IntPtr.Size;

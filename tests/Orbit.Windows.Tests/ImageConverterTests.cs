@@ -4,6 +4,7 @@ using System.Text;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Microsoft.Win32.SafeHandles;
 using Orbit.Core.Files;
 using Orbit.Core.Tests;
 using Orbit.Windows.Platform;
@@ -251,6 +252,27 @@ public sealed class ImageConverterTests : IDisposable
 
         var saved = await ImageConverter.Guard.SaveAsync(folder, "a", ".txt", f => { f.WriteByte(65); return Task.CompletedTask; }, default, downloaded: true);
         Assert.Equal(("a (2).txt", "A", true), (Path.GetFileName(saved), File.ReadAllText(saved), DownloadMark.Has(saved)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // A drive that never marked the file has nothing to clear, so it can still save.
+    public async Task AFileStillMarkedForDeletionIsNotCalledSaved(bool marks)
+    {
+        var guard = new FileGuard(p => (LaunchCheck.Follow(p, out var final), final), new StuckCalls(marks));
+        var folder = guard.Output(_folder.Path);
+        Task<string> Save() => guard.SaveAsync(folder, "a", ".txt", f => { f.WriteByte(65); return Task.CompletedTask; }, default);
+        if (marks) await Assert.ThrowsAsync<FileProblem>(Save);
+        else Assert.Equal("A", File.ReadAllText(await Save()));
+        Assert.Equal(marks ? 0 : 1, Directory.GetFileSystemEntries(folder).Length);
+    }
+
+    /// <summary>A drive that can't clear the mark that deletes a file when it's closed, but says it renamed the file.</summary>
+    private sealed class StuckCalls(bool marks) : SafeCalls
+    {
+        protected override bool DeleteOnClose(SafeFileHandle file, bool delete) => delete && marks && base.DeleteOnClose(file, true);
+
+        protected override bool NameFile(SafeFileHandle file, string target) => marks || base.NameFile(file, target);
     }
 
     [Fact]
