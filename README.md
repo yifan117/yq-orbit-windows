@@ -46,6 +46,8 @@ Choose **Convert & zip** on the Shelf, or find it in Tools. It works with what's
 
 Everything happens on this PC. Files on other computers, and cloud files that aren't downloaded, are refused with a message. Orbit doesn't open ZIP files, as File Explorer already does, and it doesn't make GIFs from videos.
 
+![Convert & zip, with a photo and three documents ready to pack](docs/images/convert-zip.png)
+
 On Windows 11, **Liquid glass** in Settings blurs what is behind Orbit. It is off until you turn it on. Windows draws the blur, so Orbit never sees your screen. Orbit goes back to its solid look when transparency effects are off, or when you use a contrast theme, energy saver or Remote Desktop.
 
 ![Orbit's solid look above its liquid glass look, over light, dark and busy backgrounds](docs/images/liquid-glass.png)
