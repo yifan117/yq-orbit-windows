@@ -33,6 +33,7 @@ internal static class ToolRegistry
         new("text-cleanup", "Text cleanup", Glyphs.Text, "trim deduplicate sort lines case whitespace", () => new CleanupTool()),
         new("dev-tools", "Dev tools", Glyphs.Code, "developer json format minify url base64 uuid guid sha256 hash unix timestamp", () => new DevTool()),
         new("compare-text", "Compare text", Glyphs.Compare, "diff differences changes revisions side by side", () => new CompareTool()),
+        new("convert-zip", "Convert & zip", Glyphs.Convert, "image photo picture jpeg jpg png heic tiff pdf webp archive compress files folders", () => new ConvertTool()),
     ];
 
     public static readonly IReadOnlyList<PageEntry> Pages =

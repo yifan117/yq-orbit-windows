@@ -12,7 +12,7 @@ namespace Orbit.Windows.Views;
 public sealed class ShelfView : IslandView
 {
     private readonly TextBlock _count = Ui.Text("", "Caption");
-    private readonly Button _clear, _add;
+    private readonly Button _clear, _add, _convert;
     private readonly StackPanel _items = new();
     private readonly ScrollViewer _scroll;
     private readonly Border _empty;
@@ -23,11 +23,12 @@ public sealed class ShelfView : IslandView
     {
         _add = Ui.Button("Add files…", AddFiles, "Link");
         _clear = Ui.Button("Clear", () => { Host.Shelf.Clear(); Refresh(); }, "Link");
+        _convert = Ui.Button("Convert & zip", Convert, "Link");
         var heading = new StackPanel { Orientation = Orientation.Horizontal };
         heading.Children.Add(Ui.Text("File shelf", "Heading", 15));
         _count.Margin = new Thickness(10, 1, 0, 0);
         heading.Children.Add(_count);
-        var header = Ui.Row(heading, _clear, _add);
+        var header = Ui.Row(heading, _convert, _clear, _add);
         header.Margin = new Thickness(0, 0, 0, 8);
         DockPanel.SetDock(header, Dock.Top);
 
@@ -63,6 +64,7 @@ public sealed class ShelfView : IslandView
         _shown = key;
         _count.Text = files.Count > 0 ? $"{files.Count}/{ShelfList.MaxItems}" : "";
         _clear.Visibility = files.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _convert.Visibility = _clear.Visibility;
         _add.IsEnabled = files.Count < ShelfList.MaxItems;
         _empty.Visibility = files.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         _scroll.Visibility = files.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -107,6 +109,13 @@ public sealed class ShelfView : IslandView
             island.DragOut(card, new DataObject(DataFormats.FileDrop, new[] { path }), DragDropEffects.Copy | DragDropEffects.Link);
         };
         return card;
+    }
+
+    private void Convert()
+    {
+        if (Window.GetWindow(this) is not IslandWindow island) return;
+        island.Expand(IslandTab.Tools);
+        if (island.Page.Content is ToolsView tools) tools.Open("convert-zip");
     }
 
     private void AddFiles()

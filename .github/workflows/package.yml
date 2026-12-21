@@ -75,7 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [guide, setup]
+        part: [guide, setup, convert]
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -95,6 +95,10 @@ jobs:
         if: matrix.part == 'guide'
         shell: powershell
         run: ./tests/live/guide.ps1 -Exe portable/Orbit/Orbit.exe -Screens screens
+      - name: Try Convert & zip
+        if: matrix.part == 'convert'
+        shell: powershell
+        run: ./tests/live/convert.ps1 -Exe portable/Orbit/Orbit.exe -Screens screens
       - name: Try setup
         if: matrix.part == 'setup'
         shell: powershell

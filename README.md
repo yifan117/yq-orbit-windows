@@ -21,7 +21,7 @@ To remove a copy from the ZIP, turn off its startup setting if you use it, quit 
 - **Focus** runs focus and break timers, with presets and an optional automatic next timer.
 - **Awake** stops your PC going to sleep on its own, for a set time or until you stop it. Choosing Sleep or closing the lid still works as usual.
 - **AI usage** shows what is left of your ChatGPT and Claude allowances, and can estimate token costs from local logs.
-- **Tools** has an app launcher, quick notes, a prompter, a stopwatch, snippets, clipboard history, app volume, world clocks, a math pad, text cleanup, dev tools and text comparison. Search finds them by name or purpose, so *timezone* finds World clocks.
+- **Tools** has an app launcher, quick notes, a prompter, a stopwatch, snippets, clipboard history, app volume, world clocks, a math pad, text cleanup, dev tools, text comparison and a file converter. Search finds them by name or purpose, so *timezone* finds World clocks.
 
 Orbit starts as a notch at the top of the screen. Click it to open. Drag it away and it becomes a pill you can leave anywhere. Drag it back to the top centre, or choose **Return to the top** in its menu, to dock it again.
 
@@ -44,6 +44,17 @@ Type in the search box and press **Enter** to open the first match. The **Down**
 - **Stopwatch** keeps up to 100 laps. It keeps counting while Orbit is closed and while your PC sleeps, and changing the PC's date or time doesn't affect it. If Windows restarts while it's running, it goes by the date and time until you next open Stopwatch, then counts as before.
 
 ![A note, the same note in Prompter, and a stopwatch with three laps](docs/notes-prompter-stopwatch.png)
+
+### Convert & zip
+
+Choose **Convert & zip** on the Shelf, or find it in Tools. It works with what's on the Shelf and saves new files beside the originals, or in a folder you choose. It never changes or replaces a file.
+
+- **Images** can be saved as JPEG, PNG, TIFF or PDF, and as HEIC if this PC has the codec. It opens JPEG, PNG, GIF, BMP and TIFF, plus HEIC, AVIF and WebP where Windows can read them. Copies leave out camera, location and author details, use standard sRGB colours and are at most 8,192 pixels on the longest side. Only the first page or frame is saved. If a file was cut short, Orbit says part of the picture may be missing and marks the copy as incomplete. Images over 120 megapixels or 512 MB aren't converted.
+- **ZIP** packs files and folders unchanged, so photos inside keep their details. Links inside folders are left out. If Orbit can't read a file it stops and says which one, instead of leaving it out. A ZIP can hold up to 50,000 files and folders, or 20 GB.
+
+Everything happens on this PC. Files on other computers, and cloud files that aren't downloaded, are refused with a message. Orbit doesn't open ZIP files, as File Explorer already does, and it doesn't make GIFs from videos.
+
+![Convert & zip, with a photo and three documents ready to pack](docs/images/convert-zip.png)
 
 On Windows 11, **Liquid glass** in Settings blurs what is behind Orbit. It is off until you turn it on. Windows draws the blur, so Orbit never sees your screen. Orbit goes back to its solid look when transparency effects are off, or when you use a contrast theme, energy saver or Remote Desktop.
 
