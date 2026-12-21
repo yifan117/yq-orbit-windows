@@ -270,7 +270,7 @@ internal sealed class ConvertTool : IslandView
     private async Task<string> ConvertAsync(List<string> chosen, SaveFormat format, string? output, CancellationToken cancel)
     {
         var (saved, shrunk, first) = (new List<string>(), 0, 0);
-        var problems = new List<string>();
+        var (problems, cut) = (new List<string>(), new List<string>());
         var stopped = false;
         foreach (var path in chosen)
         {
@@ -281,14 +281,24 @@ internal sealed class ConvertTool : IslandView
                 saved.Add(image.Path);
                 if (image.Shrunk) shrunk++;
                 if (image.FirstOnly) first++;
+                if (image.Incomplete) cut.Add(Path.GetFileName(path));
             }
             catch (FileProblem e) { problems.Add(e.Message); }
             catch (OperationCanceledException) { stopped = true; break; }
+            catch (Exception e)
+            {
+                // The rest of the batch, and what's already saved, still count.
+                ErrorLog.Write(e);
+                problems.Add($"Something went wrong with {Path.GetFileName(path)}.");
+            }
         }
         if (saved.Count == 0) return stopped ? "Stopped. Nothing was saved." : problems.Count == 1 ? problems[0] : $"None converted. {problems[0]}";
         var message = saved.Count == 1 ? $"Saved {Path.GetFileName(saved[0])}." : $"Saved {saved.Count} images.";
         if (stopped) message = "Stopped. " + message;
+        if (cut.Count == 1) message += $" {cut[0]} was cut short, so part of the picture may be missing.";
+        else if (cut.Count > 1) message += $" {cut.Count} were cut short and may have parts missing. They’re marked incomplete.";
         if (problems.Count > 0) message += $" {problems.Count} failed. {problems[0]}";
+        else if (cut.Count > 0) { }
         else if (first > 0) message += " First page or frame only.";
         else if (shrunk > 0) message += " Made smaller to fit.";
         return message + Keep([.. saved]);

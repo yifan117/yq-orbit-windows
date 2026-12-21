@@ -134,6 +134,125 @@ public sealed class ImageConverterTests : IDisposable
         Near(Color.FromArgb(128, 255, 0, 0), Pixel(Read((await ImageConverter.ConvertAsync(source, SaveFormat.Tiff, null, default)).Path), 0.2, 0.5));
     }
 
+    /// <summary>Windows says these have no clear areas.</summary>
+    [Theory]
+    [InlineData(SaveFormat.Jpeg)]
+    [InlineData(SaveFormat.Pdf)]
+    [InlineData(SaveFormat.Png)]
+    public async Task ClearColoursInPalettesAndGreysAreNoticed(SaveFormat to)
+    {
+        var palette = new BitmapPalette([Colors.Red, Color.FromArgb(0, 0, 0, 0)]);
+        var picture = BitmapSource.Create(40, 20, 96, 96, PixelFormats.Indexed8, palette, Enumerable.Range(0, 800).Select(i => (byte)(i % 40 / 20)).ToArray(), 40);
+        var grey = At("grey.png");
+        File.WriteAllBytes(grey, Png(40, 20, Deflated(41 * 20), clear: 0)); // All of it is the clear shade.
+        foreach (var source in new[] { Save("p.png", new PngBitmapEncoder(), picture), Save("g.gif", new GifBitmapEncoder(), picture), grey })
+        {
+            var result = await ImageConverter.ConvertAsync(source, to, null, default);
+            var image = to == SaveFormat.Pdf ? await Draw(result.Path) : Read(result.Path);
+            if (to == SaveFormat.Png) Assert.Equal(0, Pixel(image, 0.8, 0.5).A); else Near(Colors.White, Pixel(image, 0.8, 0.5));
+        }
+    }
+
+    [Fact]
+    public async Task CutShortImagesSaySo()
+    {
+        var picture = Picture(1200, 800);
+        foreach (var source in new[]
+        {
+            Save("a.jpg", new JpegBitmapEncoder(), picture, Private(turned: 1)), Save("a.png", new PngBitmapEncoder(), picture), Save("a.gif", new GifBitmapEncoder(), picture),
+        })
+        {
+            var all = File.ReadAllBytes(source);
+            File.WriteAllBytes(source, [.. all, .. "extra"u8]);
+            var whole = await ImageConverter.ConvertAsync(source, SaveFormat.Tiff, null, default);
+            Assert.False(whole.Incomplete);
+            foreach (var part in new[] { 0.5, 0.97 })
+            {
+                File.WriteAllBytes(source, all[..(int)(all.Length * part)]);
+                try
+                {
+                    var cut = await ImageConverter.ConvertAsync(source, SaveFormat.Tiff, null, default);
+                    Assert.True(cut.Incomplete, source);
+                    Assert.Contains("(incomplete)", cut.Path);
+                }
+                catch (FileProblem e) { Assert.Contains("damaged", e.Message); }
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ManyTinyFramesAreRefusedBeforeDecoding()
+    {
+        byte[] frame = [0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 1, 0];
+        using (var file = File.Create(At("bomb.gif")))
+        {
+            file.Write([.. "GIF89a"u8, 8, 0, 8, 0, 0x80, 0, 0, 0, 0, 0, 255, 255, 255]);
+            for (var i = 0; i < 1_000_000; i++) file.Write(frame);
+            file.WriteByte(0x3B);
+        }
+        var before = GC.GetTotalAllocatedBytes();
+        Assert.Contains("too many", await Problem(At("bomb.gif")));
+        Assert.True(GC.GetTotalAllocatedBytes() - before < 20_000_000);
+    }
+
+    [Fact]
+    public async Task HugeFilesAreRefused()
+    {
+        using (var file = File.Create(At("big.jpg")))
+        {
+            file.Write([0xFF, 0xD8, 0xFF, 0xE0]);
+            file.SetLength(ImageFiles.MaxBytes + 1);
+        }
+        Assert.Contains("512 MB", await Problem(At("big.jpg")));
+    }
+
+    /// <summary>The folder is swapped just after it's checked, as something hostile might.</summary>
+    [Fact]
+    public async Task AResultNeverLandsInAnotherFolder()
+    {
+        var file = _folder.File("a.txt", "a");
+        Directory.CreateDirectory(At("out"));
+        Directory.CreateDirectory(At("elsewhere"));
+        var guard = new FileGuard(p =>
+        {
+            var state = LaunchCheck.Follow(p, out var final);
+            if (p == At("out") && Directory.Exists(p) && new DirectoryInfo(p).LinkTarget is null)
+            {
+                Directory.Delete(p);
+                Directory.CreateSymbolicLink(p, At("elsewhere"));
+            }
+            return (state, final);
+        }, new SafeCalls());
+        var problem = await Assert.ThrowsAsync<FileProblem>(() => new ZipBuilder(guard).CreateAsync([file], At("out"), null, default));
+        Assert.Contains("folder to save in changed", problem.Message);
+        Assert.Empty(Directory.GetFileSystemEntries(At("elsewhere")));
+    }
+
+    [Fact]
+    public async Task AnUnfinishedFileHoldsItsFolderAndGoesByItself()
+    {
+        var folder = Path.Combine(ImageConverter.Guard.Output(_folder.Path), "out");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "a.txt"), "mine");
+        var calls = new SafeCalls();
+        var path = Path.Combine(folder, "part.tmp");
+        calls.Create(path, downloaded: false).Dispose();
+        Assert.False(File.Exists(path));
+        using (var file = calls.Create(path, downloaded: true))
+        {
+            file.WriteByte(1);
+            Assert.ThrowsAny<IOException>(() => Directory.Move(folder, folder + "2"));
+            Assert.ThrowsAny<IOException>(() => Directory.Move(_folder.Path, _folder.Path + "2"));
+            Assert.ThrowsAny<IOException>(() => calls.Finish(file, path, Path.Combine(folder, "a.txt")));
+        }
+        // Closed without being finished, which is also what Windows does for a program that crashes.
+        Assert.Equal(["a.txt"], Directory.GetFiles(folder).Select(Path.GetFileName));
+        Assert.Equal("mine", File.ReadAllText(Path.Combine(folder, "a.txt")));
+
+        var saved = await ImageConverter.Guard.SaveAsync(folder, "a", ".txt", f => { f.WriteByte(65); return Task.CompletedTask; }, default, downloaded: true);
+        Assert.Equal(("a (2).txt", "A", true), (Path.GetFileName(saved), File.ReadAllText(saved), DownloadMark.Has(saved)));
+    }
+
     [Fact]
     public async Task LargeImagesAreMadeSmallerAndExtraPagesAreMentioned()
     {
@@ -149,16 +268,21 @@ public sealed class ImageConverterTests : IDisposable
     public async Task PdfOpensInWindowsOwnReader()
     {
         var result = await ImageConverter.ConvertAsync(Save("a.png", new PngBitmapEncoder(), Picture(400, 200)), SaveFormat.Pdf, null, default);
-        var file = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(result.Path);
+        var image = await Draw(result.Path);
+        Assert.Equal(2, image.PixelWidth / (double)image.PixelHeight, 2);
+        Near(Colors.Red, Pixel(image, 0.2, 0.5));
+        Near(Colors.Blue, Pixel(image, 0.8, 0.5));
+    }
+
+    private static async Task<BitmapFrame> Draw(string path)
+    {
+        var file = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(path);
         var pdf = await global::Windows.Data.Pdf.PdfDocument.LoadFromFileAsync(file);
         Assert.Equal(1u, pdf.PageCount);
         using var page = pdf.GetPage(0);
-        Assert.Equal(2, page.Size.Width / page.Size.Height, 2);
         using var drawn = new global::Windows.Storage.Streams.InMemoryRandomAccessStream();
         await page.RenderToStreamAsync(drawn);
-        var image = BitmapFrame.Create(drawn.AsStream(), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
-        Near(Colors.Red, Pixel(image, 0.2, 0.5));
-        Near(Colors.Blue, Pixel(image, 0.8, 0.5));
+        return BitmapFrame.Create(drawn.AsStream(), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
     }
 
     /// <summary>Not every PC has the HEVC codec, so this checks the round trip only where one is installed.</summary>
@@ -179,7 +303,7 @@ public sealed class ImageConverterTests : IDisposable
         Assert.True(Pixel(back, 0.2, 0.5) is { R: > 230, B: < 40 } && Pixel(back, 0.8, 0.5) is { B: > 230, R: < 40 });
     }
 
-    private static byte[] Png(uint width, uint height, byte[] data)
+    private static byte[] Png(uint width, uint height, byte[] data, byte? clear = null)
     {
         using var output = new MemoryStream();
         output.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
@@ -188,6 +312,7 @@ public sealed class ImageConverterTests : IDisposable
         BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(4), height);
         header[8] = 8; // Eight bits of grey.
         Chunk("IHDR", header);
+        if (clear is { } grey) Chunk("tRNS", [0, grey]);
         Chunk("IDAT", data);
         Chunk("IEND", []);
         return output.ToArray();
@@ -300,6 +425,27 @@ public sealed class ImageConverterTests : IDisposable
         Assert.Contains("is a folder", await Problem(_folder.Path));
         File.CreateSymbolicLink(At("link.png"), source);
         Assert.Contains("is a link", await Problem(At("link.png")));
+    }
+
+    /// <summary>A drive can be mounted in a folder instead of having a letter.</summary>
+    [Fact]
+    public void AMountedVolumeIsOnThisPC()
+    {
+        var drive = Path.GetPathRoot(_folder.Path)!;
+        var volume = Run("mountvol.exe", $"{drive} /L").Trim();
+        Assert.StartsWith(@"\\?\Volume{", volume);
+        Run("cmd.exe", $"/d /c mklink /J \"{At("mounted")}\" {volume}");
+        try { Assert.Equal(Orbit.Core.Tools.PathState.Local, LaunchCheck.Follow(At("mounted"), out _)); }
+        finally { Directory.Delete(At("mounted")); }
+
+        static string Run(string program, string arguments)
+        {
+            var start = new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, program), arguments) { RedirectStandardOutput = true, CreateNoWindow = true };
+            using var process = System.Diagnostics.Process.Start(start)!;
+            var text = process.StandardOutput.ReadToEnd();
+            process.WaitForExit();
+            return text;
+        }
     }
 
     [Fact]

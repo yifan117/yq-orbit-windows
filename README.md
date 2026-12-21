@@ -41,7 +41,7 @@ Type in the search box and press **Enter** to open the first match. The **Down**
 
 Choose **Convert & zip** on the Shelf, or find it in Tools. It works with what's on the Shelf and saves new files beside the originals, or in a folder you choose. It never changes or replaces a file.
 
-- **Images** can be saved as JPEG, PNG, TIFF or PDF, and as HEIC if this PC has the codec. It opens JPEG, PNG, GIF, BMP and TIFF, plus HEIC, AVIF and WebP where Windows can read them. Copies leave out camera, location and author details, use standard sRGB colours and are at most 8,192 pixels on the longest side. Only the first page or frame is saved. Images over 120 megapixels or 512 MB aren't converted.
+- **Images** can be saved as JPEG, PNG, TIFF or PDF, and as HEIC if this PC has the codec. It opens JPEG, PNG, GIF, BMP and TIFF, plus HEIC, AVIF and WebP where Windows can read them. Copies leave out camera, location and author details, use standard sRGB colours and are at most 8,192 pixels on the longest side. Only the first page or frame is saved. If a file was cut short, Orbit says part of the picture may be missing and marks the copy as incomplete. Images over 120 megapixels or 512 MB aren't converted.
 - **ZIP** packs files and folders unchanged, so photos inside keep their details. Links inside folders are left out. If Orbit can't read a file it stops and says which one, instead of leaving it out. A ZIP can hold up to 50,000 files and folders, or 20 GB.
 
 Everything happens on this PC. Files on other computers, and cloud files that aren't downloaded, are refused with a message. Orbit doesn't open ZIP files, as File Explorer already does, and it doesn't make GIFs from videos.

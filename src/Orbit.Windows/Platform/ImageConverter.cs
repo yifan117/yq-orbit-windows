@@ -8,7 +8,8 @@ namespace Orbit.Windows.Platform;
 
 /// <param name="Shrunk">The original was larger than Orbit saves.</param>
 /// <param name="FirstOnly">The original held more than one page or frame.</param>
-internal sealed record ConvertedImage(string Path, bool Shrunk, bool FirstOnly);
+/// <param name="Incomplete">The original was cut short, so part of the picture may be missing.</param>
+internal sealed record ConvertedImage(string Path, bool Shrunk, bool FirstOnly, bool Incomplete);
 
 /// <summary>
 /// Saves a copy of an image in another format with Windows' own codecs. Only the pixels are carried over, turned the
@@ -27,7 +28,7 @@ internal static class ImageConverter
         catch (Exception e) when (IsCodecError(e)) { return false; }
     });
 
-    public static FileGuard Guard { get; } = new(p => (LaunchCheck.Follow(p, out var final), final), LaunchCheck.RealPath);
+    public static FileGuard Guard { get; } = new(p => (LaunchCheck.Follow(p, out var final), final), new SafeCalls());
 
     /// <param name="folder">Where to save it, or null for beside the original.</param>
     /// <exception cref="FileProblem" />
@@ -41,12 +42,12 @@ internal static class ImageConverter
         try
         {
             await using var file = Guard.Open(item.Real, Path.GetDirectoryName(item.Real)!);
-            var (bitmap, shrunk, firstOnly) = await DecodeAsync(file, item.Name, format, time.Token).ConfigureAwait(false);
+            var (bitmap, shrunk, firstOnly, incomplete) = await DecodeAsync(file, item.Name, format, time.Token).ConfigureAwait(false);
             using (bitmap)
             {
-                var saved = await NewFile.SaveAsync(output, Path.GetFileNameWithoutExtension(item.Name), ImageFiles.Extension(format),
+                var saved = await Guard.SaveAsync(output, Path.GetFileNameWithoutExtension(item.Name) + (incomplete ? " (incomplete)" : ""), ImageFiles.Extension(format),
                     target => SaveAsync(target, bitmap, format, time.Token), time.Token).ConfigureAwait(false);
-                return new(saved, shrunk, firstOnly);
+                return new(saved, shrunk, firstOnly, incomplete);
             }
         }
         catch (Exception e) when (time.IsCancellationRequested && e is not FileProblem)
@@ -57,15 +58,19 @@ internal static class ImageConverter
         catch (OutOfMemoryException e) { throw new FileProblem($"There isn’t enough memory to convert {item.Name}.", e); }
     }
 
-    private static async Task<(SoftwareBitmap Bitmap, bool Shrunk, bool FirstOnly)> DecodeAsync(FileStream file, string name, SaveFormat format, CancellationToken cancel)
+    private static async Task<(SoftwareBitmap Bitmap, bool Shrunk, bool FirstOnly, bool Incomplete)> DecodeAsync(FileStream file, string name, SaveFormat format, CancellationToken cancel)
     {
         var problem = $"{name} is damaged, or isn’t an image Windows can read.";
         ImageKind kind;
+        ImageLayout layout;
         try
         {
             if (file.Length > ImageFiles.MaxBytes) throw new FileProblem($"{name} is over {ImageFiles.MaxBytes / (1024 * 1024)} MB, which is too big to convert.");
             var head = new byte[ImageFiles.HeadLength];
             kind = ImageFiles.Detect(head.AsSpan(0, file.ReadAtLeast(head, head.Length, throwOnEndOfStream: false)));
+            file.Position = 0;
+            layout = ImageFiles.Inspect(file, kind, cancel);
+            if (layout.TooMany) throw new FileProblem($"{name} has over {ImageFiles.MaxParts:N0} frames or parts, which is too many to convert.");
             file.Position = 0;
         }
         catch (IOException e) { throw new FileProblem($"Couldn’t read {name}.", e); }
@@ -92,13 +97,12 @@ internal static class ImageConverter
             var transform = new BitmapTransform { InterpolationMode = BitmapInterpolationMode.Fant };
             if (fit != (width, height)) (transform.ScaledWidth, transform.ScaledHeight) = fit;
 
-            var clear = decoder.BitmapAlphaMode != BitmapAlphaMode.Ignore;
-            var flatten = clear && format is SaveFormat.Jpeg or SaveFormat.Heic or SaveFormat.Pdf;
-            var alpha = !clear ? BitmapAlphaMode.Ignore : flatten ? BitmapAlphaMode.Premultiplied : BitmapAlphaMode.Straight;
+            var onWhite = format is SaveFormat.Jpeg or SaveFormat.Heic or SaveFormat.Pdf;
+            var alpha = kind == ImageKind.Jpeg ? BitmapAlphaMode.Ignore : onWhite ? BitmapAlphaMode.Premultiplied : BitmapAlphaMode.Straight;
             var bitmap = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, alpha, transform,
                 ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb).AsTask(cancel).ConfigureAwait(false);
-            if (flatten) bitmap = Flatten(bitmap);
-            return (bitmap, fit != (width, height), decoder.FrameCount > 1);
+            if (alpha != BitmapAlphaMode.Ignore) bitmap = Settle(bitmap, onWhite);
+            return (bitmap, fit != (width, height), decoder.FrameCount > 1, !layout.Complete);
         }
         catch (Exception e) when (IsCodecError(e) && !cancel.IsCancellationRequested)
         {
@@ -107,13 +111,16 @@ internal static class ImageConverter
         }
     }
 
-    private static SoftwareBitmap Flatten(SoftwareBitmap bitmap)
+    /// <summary>Goes by the pixels, because the decoder's own word on whether an image is see-through can be wrong.</summary>
+    private static SoftwareBitmap Settle(SoftwareBitmap bitmap, bool onWhite)
     {
+        var pixels = new byte[4 * bitmap.PixelWidth * bitmap.PixelHeight];
+        bitmap.CopyToBuffer(pixels.AsBuffer());
+        var solid = ImageFiles.IsSolid(pixels);
+        if (!solid && !onWhite) return bitmap;
         using (bitmap)
         {
-            var pixels = new byte[4 * bitmap.PixelWidth * bitmap.PixelHeight];
-            bitmap.CopyToBuffer(pixels.AsBuffer());
-            ImageFiles.OntoWhite(pixels);
+            if (!solid) ImageFiles.OntoWhite(pixels);
             var flat = new SoftwareBitmap(BitmapPixelFormat.Bgra8, bitmap.PixelWidth, bitmap.PixelHeight, BitmapAlphaMode.Ignore);
             flat.CopyFromBuffer(pixels.AsBuffer());
             return flat;

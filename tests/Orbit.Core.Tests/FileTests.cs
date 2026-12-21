@@ -179,10 +179,92 @@ public sealed class FileTests : IDisposable
     public async Task AFileSwappedAfterTheCheckIsRefused()
     {
         var file = _folder.File(@"Trip\a.txt", "a");
-        var guard = new FileGuard(null, _ => At(@"private\a.txt"));
+        var guard = new FileGuard(null, new Elsewhere(At(@"private\a.txt"), sources: true));
         Assert.Contains("changed while", await Problem(() => new ZipBuilder(guard).CreateAsync([At("Trip")], null, null, default)));
         NothingNew("Trip");
         using var free = File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None); // Nothing kept it open.
+    }
+
+    /// <summary>Says that open files are somewhere else: the ones being read, or the one being written.</summary>
+    private sealed class Elsewhere(string where, bool sources) : FileCalls
+    {
+        private Microsoft.Win32.SafeHandles.SafeFileHandle? _made;
+        public override FileStream Create(string path, bool downloaded)
+        {
+            var file = base.Create(path, downloaded);
+            _made = file.SafeFileHandle;
+            return file;
+        }
+        public override string? RealPath(Microsoft.Win32.SafeHandles.SafeFileHandle file) => ReferenceEquals(file, _made) != sources ? where : null;
+    }
+
+    [Fact]
+    public async Task AFolderSwappedAfterTheCheckIsRefused()
+    {
+        _folder.File("a.txt", "a");
+        var guard = new FileGuard(null, new Elsewhere(At("elsewhere.tmp"), sources: false));
+        Assert.Contains("folder to save in changed", await Problem(() => new ZipBuilder(guard).CreateAsync([At("a.txt")], null, null, default)));
+        NothingNew("a.txt");
+    }
+
+    [Fact]
+    public async Task OnlineOnlyFilesAreNeverOpened()
+    {
+        var file = _folder.File(@"Trip\a.txt", "a");
+        File.SetAttributes(file, FileAttributes.Offline);
+        Assert.Contains("only online", Refused(() => _guard.Check(file)));
+        Assert.Contains("only online", Refused(() => _guard.Open(file, At("Trip")).Dispose()));
+        var asked = new List<string>();
+        var guard = new FileGuard(null, new Recorder(asked));
+        Assert.Contains("a.txt is only online", await Problem(() => new ZipBuilder(guard).CreateAsync([At("Trip")], null, null, default)));
+        Assert.Empty(asked); // Found while listing, before the ZIP was started.
+        NothingNew("Trip");
+    }
+
+    private sealed class Recorder(List<string> made) : FileCalls
+    {
+        public override FileStream Create(string path, bool downloaded)
+        {
+            made.Add(path);
+            return base.Create(path, downloaded);
+        }
+    }
+
+    [Fact]
+    public async Task ZipStopsIfFilesGrowPastTheLimit()
+    {
+        _folder.File(@"Trip\1.txt", "small");
+        var second = _folder.File(@"Trip\2.txt", "small");
+        var progress = new Now(() => File.WriteAllText(second, new string('x', 5000)));
+        Assert.Contains("GB", await Problem(() => new ZipBuilder(_guard) { ByteLimit = 1000 }.CreateAsync([At("Trip")], null, progress, default)));
+        NothingNew("Trip");
+    }
+
+    [Theory]
+    [InlineData("odd.")]
+    [InlineData("odd ")]
+    [InlineData(@"folder.\a.txt")]
+    public void NamesWindowsWouldChangeAreRefused(string name)
+    {
+        _folder.File("odd", "the wrong file");
+        foreach (var path in new[] { At(name), @"\\?\" + At(name) }) Assert.Contains("dot or space", Refused(() => _guard.Check(path)));
+        Assert.Equal("odd", _guard.Check(At(@".\x\..\odd")).Name);
+    }
+
+    [Fact]
+    public void ALinkCannotPretendToBeAVolume()
+    {
+        const string volume = "Volume{01234567-89ab-cdef-0123-456789abcdef}";
+        var links = new Dictionary<string, string>
+        {
+            [@"\\orbit-test.invalid\Volume{1}\x"] = "far1", [$@"\\orbit-test.invalid\{volume}\"] = "far2",
+            [@"\\orbit-test.invalid\share"] = volume, [volume] = "far3", // By way of the one before.
+        };
+        foreach (var (target, name) in links) Directory.CreateSymbolicLink(At(name), target);
+        try { foreach (var name in links.Values) Assert.Equal(PathState.Network, LaunchTarget.Follow(At(name), out _)); }
+        finally { foreach (var name in links.Values) Directory.Delete(At(name)); }
+        File.CreateSymbolicLink(At("near"), "Volume{1}");
+        Assert.Equal(PathState.Missing, LaunchTarget.Follow(At("near"), out _));
     }
 
     [Fact]
@@ -211,21 +293,21 @@ public sealed class FileTests : IDisposable
     [InlineData("name. . ", "name")]
     [InlineData("...", "Untitled")]
     [InlineData("console", "console")]
-    public void SavedNamesAreOrdinary(string name, string expected) => Assert.Equal(expected, NewFile.Stem(name));
+    public void SavedNamesAreOrdinary(string name, string expected) => Assert.Equal(expected, NewName.Stem(name));
 
     [Fact]
     public void LongNamesKeepWholeCharacters()
     {
-        Assert.Equal(200, NewFile.Stem(new string('a', 260)).Length);
-        Assert.Equal(new string('a', 199), NewFile.Stem(new string('a', 199) + "😀"));
+        Assert.Equal(200, NewName.Stem(new string('a', 260)).Length);
+        Assert.Equal(new string('a', 199), NewName.Stem(new string('a', 199) + "😀"));
     }
 
     [Fact]
     public async Task AFailedSaveLeavesNothing()
     {
         Assert.Equal("There isn’t enough free space to save it.", await Problem(() =>
-            NewFile.SaveAsync(_folder.Path, "a", ".x", f => { f.WriteByte(1); throw new IOException("", unchecked((int)0x80070070)); }, default)));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => NewFile.SaveAsync(_folder.Path, "a", ".x", _ => throw new InvalidOperationException(), default));
+            _guard.SaveAsync(_folder.Path, "a", ".x", f => { f.WriteByte(1); throw new IOException("", unchecked((int)0x80070070)); }, default)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _guard.SaveAsync(_folder.Path, "a", ".x", _ => throw new InvalidOperationException(), default));
         NothingNew();
         var file = _folder.File("file", "");
         Assert.Contains("isn’t there", Refused(() => _guard.Output(file)));
@@ -264,6 +346,35 @@ public sealed class FileTests : IDisposable
         Assert.Equal((8192u, 4096u), ImageFiles.Fit(10_000, 5_000));
         Assert.Equal((1u, 8192u), ImageFiles.Fit(1, 100_000));
         Assert.Equal((640u, 480u), ImageFiles.Fit(640, 480));
+    }
+
+    private static ImageLayout Look(ImageKind kind, params byte[] bytes) => ImageFiles.Inspect(new MemoryStream(bytes), kind, default, maxParts: 3);
+
+    [Fact]
+    public void CutShortFilesAreFound()
+    {
+        byte[] thumbnail = [0xFF, 0xE1, 0, 6, 0xFF, 0xD8, 0xFF, 0xD9], scan = [0xFF, 0xDA, 0, 3, 1, 9, 0xFF, 0, 0xFF, 0xD0, 9];
+        Assert.True(Look(ImageKind.Jpeg, [0xFF, 0xD8, .. thumbnail, .. scan, 0xFF, 0xFF, 0xD9]).Complete);
+        Assert.True(Look(ImageKind.Jpeg, [0xFF, 0xD8, .. scan, .. scan, 0xFF, 0xD9, 1, 2, 3]).Complete); // Phones add things after the end.
+        Assert.False(Look(ImageKind.Jpeg, [0xFF, 0xD8, .. thumbnail, .. scan]).Complete);
+        Assert.False(Look(ImageKind.Jpeg, [0xFF, 0xD8, .. thumbnail, 0xFF, 0xD9]).Complete);
+        Assert.False(Look(ImageKind.Jpeg, [0xFF, 0xD8, 0xFF, 0xE1, 0xFF, 0xFF]).Complete);
+
+        byte[] gif = [.. "GIF89a"u8, 1, 0, 1, 0, 0x80, 0, 0, 1, 2, 3, 4, 5, 6, 0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x3B, 0x3B, 0];
+        Assert.True(Look(ImageKind.Gif, [.. gif, 0x3B, 7]).Complete);
+        Assert.False(Look(ImageKind.Gif, gif).Complete);
+        Assert.False(Look(ImageKind.WebP, [.. "RIFF"u8, 20, 0, 0, 0, .. "WEBPVP8 "u8]).Complete);
+        foreach (var kind in Enum.GetValues<ImageKind>()) Look(kind); // An empty file is fine to look at.
+    }
+
+    [Fact]
+    public void FilesWithTooManyPartsAreFound()
+    {
+        byte[] frame = [0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 0], start = [.. "GIF89a"u8, 1, 0, 1, 0, 0, 0, 0];
+        Assert.False(Look(ImageKind.Gif, [.. start, .. frame, .. frame, .. frame, 0x3B]).TooMany);
+        Assert.True(Look(ImageKind.Gif, [.. start, .. frame, .. frame, .. frame, .. frame, 0x3B]).TooMany);
+        Assert.True(Look(ImageKind.Tiff, [.. "II*\0"u8, 8, 0, 0, 0, 0, 0, 8, 0, 0, 0]).TooMany); // One page that leads to itself.
+        Assert.False(Look(ImageKind.Tiff, [.. "MM\0*"u8, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0]).TooMany);
     }
 
     [Fact]

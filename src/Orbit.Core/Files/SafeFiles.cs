@@ -14,14 +14,38 @@ public sealed record SourceItem(string Path, string Real, bool IsFolder)
     public string Name => System.IO.Path.GetFileName(Path);
 }
 
+/// <summary>The few file operations that need Windows itself. These versions work anywhere, and the app passes stricter ones.</summary>
+public class FileCalls
+{
+    /// <summary>Where an open file really is, or null when the system can't say.</summary>
+    public virtual string? RealPath(SafeFileHandle file) => null;
+
+    /// <summary>Makes a new file that nothing else can open yet.</summary>
+    /// <param name="downloaded">Marks it as from the internet.</param>
+    public virtual FileStream Create(string path, bool downloaded)
+    {
+        var file = new FileStream(FileGuard.Raw(path), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        if (downloaded) DownloadMark.Add(path);
+        return file;
+    }
+
+    /// <summary>Gives a finished file its real name. It must fail if that name is taken.</summary>
+    public virtual void Finish(FileStream file, string path, string target)
+    {
+        file.Dispose();
+        File.Move(FileGuard.Raw(path), FileGuard.Raw(target), overwrite: false);
+    }
+}
+
 /// <summary>
 /// Keeps file jobs on this PC and inside what the user picked. Links are never followed out of a picked folder,
 /// other computers and online-only files are refused before they're contacted, and each file is checked again once it's open.
 /// </summary>
 /// <param name="follow">Resolves the links in a path. The app passes Windows' own answer.</param>
-/// <param name="realPath">Where an open file really is, or null when Windows can't say.</param>
-public sealed class FileGuard(Func<string, (PathState State, string Final)>? follow = null, Func<SafeFileHandle, string?>? realPath = null)
+public sealed class FileGuard(Func<string, (PathState State, string Final)>? follow = null, FileCalls? calls = null)
 {
+    private readonly FileCalls _calls = calls ?? new();
+
     // Opening one of these downloads it.
     private const FileAttributes RecallOnOpen = (FileAttributes)0x40000, RecallOnRead = (FileAttributes)0x400000;
 
@@ -36,10 +60,15 @@ public sealed class FileGuard(Func<string, (PathState State, string Final)>? fol
         if (name.Length == 0) throw new FileProblem("Choose a file or folder, not a whole drive.");
         var real = Path.Combine(Folder(Path.GetDirectoryName(path)!, name), name);
         FileAttributes attributes;
-        try { attributes = File.GetAttributes(Raw(real)); }
+        bool link;
+        try
+        {
+            attributes = File.GetAttributes(Raw(real));
+            link = IsLink(attributes, real);
+        }
         catch (Exception e) when (IsFileError(e)) { throw Unread(e, name); }
         var folder = attributes.HasFlag(FileAttributes.Directory);
-        if (IsLink(attributes, real)) throw new FileProblem($"{name} is a link. Add the item it leads to instead.");
+        if (link) throw new FileProblem($"{name} is a link. Add the item it leads to instead.");
         if (IsOnline(attributes, folder)) throw new FileProblem(OnlineOnly(name));
         return new(path, real, folder);
     }
@@ -65,7 +94,7 @@ public sealed class FileGuard(Func<string, (PathState State, string Final)>? fol
         {
             if (IsOnline(File.GetAttributes(Raw(real)), folder: false)) throw new FileProblem(OnlineOnly(name));
             file = new FileStream(Raw(real), FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan);
-            if (realPath?.Invoke(file.SafeFileHandle) is { } actual && !IsWithin(actual, root))
+            if (_calls.RealPath(file.SafeFileHandle) is { } actual && !IsWithin(actual, root))
                 throw new FileProblem($"{name} changed while Orbit was reading it, so nothing was saved.");
             return file;
         }
@@ -74,6 +103,66 @@ public sealed class FileGuard(Func<string, (PathState State, string Final)>? fol
             file?.Dispose();
             if (IsFileError(e)) throw Unread(e, name);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Saves a finished file under a new name. It never writes over anything. While it's being written it has a temporary
+    /// name, and the app's version is deleted by Windows if Orbit stops for any reason, even a crash.
+    /// </summary>
+    /// <param name="folder">A folder from <see cref="Output"/>.</param>
+    /// <returns>Where it was saved.</returns>
+    /// <exception cref="FileProblem" />
+    public async Task<string> SaveAsync(string folder, string stem, string extension, Func<FileStream, Task> write, CancellationToken cancel, bool downloaded = false)
+    {
+        var temp = Path.Combine(folder, $"Orbit unfinished {Guid.NewGuid():N}.tmp");
+        FileStream? file = null;
+        var saved = false;
+        try
+        {
+            file = _calls.Create(temp, downloaded);
+            // Windows won't move or replace a folder that holds an open file, so one check covers the rest of the job.
+            if (_calls.RealPath(file.SafeFileHandle) is { } actual && !actual.Equals(temp, StringComparison.OrdinalIgnoreCase))
+                throw new FileProblem("The folder to save in changed while Orbit was working, so nothing was saved.");
+            await write(file).ConfigureAwait(false);
+            cancel.ThrowIfCancellationRequested();
+            file.Flush(flushToDisk: true);
+            cancel.ThrowIfCancellationRequested();
+            var target = Finish(file, temp, folder, NewName.Stem(stem), extension);
+            saved = true;
+            return target;
+        }
+        catch (Exception e) when (IsFileError(e)) { throw Unsaved(e); }
+        finally
+        {
+            try { file?.Dispose(); } catch (IOException) { } // A full disk can fail again here.
+            if (file is not null && !saved) Delete(temp);
+        }
+    }
+
+    private string Finish(FileStream file, string temp, string folder, string stem, string extension)
+    {
+        for (var n = 1; n <= NewName.MaxTries; n++)
+        {
+            var target = Path.Combine(folder, (n == 1 ? stem : $"{stem} ({n})") + extension);
+            // Windows refuses a name that's taken, even if it appeared just now.
+            try { _calls.Finish(file, temp, target); return target; }
+            catch (IOException e) when ((e.HResult & 0xFFFF) is 80 or 183) { }
+        }
+        throw new FileProblem($"There are already {NewName.MaxTries:N0} files with that name. Choose another folder.");
+    }
+
+    private static void Delete(string temp)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            // Antivirus programs can hold a new file for a moment.
+            try { File.Delete(Raw(temp)); return; }
+            catch (Exception e) when (IsFileError(e))
+            {
+                if (attempt == 5) return;
+                Thread.Sleep(40 * attempt);
+            }
         }
     }
 
@@ -95,6 +184,9 @@ public sealed class FileGuard(Func<string, (PathState State, string Final)>? fol
         if (picked.StartsWith(@"\\?\", StringComparison.Ordinal) && picked.Length > 6 && picked[5] == ':') picked = picked[4..];
         var name = Path.GetFileName(picked);
         if (LaunchTarget.IsNetwork(picked)) throw new FileProblem($"{name} is on another computer. Copy it to this PC first.");
+        // Windows drops these, which could quietly pick the file beside it.
+        if (picked.Split('\\', '/').Any(part => part is not ("." or "..") && part.EndsWith('.') || part.EndsWith(' ')))
+            throw new FileProblem($"Orbit can’t use {name}, because a name in its path ends in a dot or space. Rename it first.");
         var path = Path.IsPathFullyQualified(picked) ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(picked)) : "";
         if (path.Length < 3 || !char.IsAsciiLetter(path[0]) || path[1] != ':' || path.IndexOf(':', 2) >= 0)
             throw new FileProblem("Orbit can only use ordinary files and folders on this PC.");
@@ -118,7 +210,7 @@ public sealed class FileGuard(Func<string, (PathState State, string Final)>? fol
     private static string Missing(string name) => $"Couldn’t find {name}. It may have been moved or deleted.";
 
     /// <summary>Stops Windows treating names such as "aux" or "notes." as something else.</summary>
-    internal static string Raw(string path) => path.StartsWith(@"\\", StringComparison.Ordinal) ? path : @"\\?\" + path;
+    public static string Raw(string path) => path.StartsWith(@"\\", StringComparison.Ordinal) ? path : @"\\?\" + path;
 
     public static bool IsWithin(string path, string folder)
     {
@@ -145,10 +237,11 @@ public sealed class FileGuard(Func<string, (PathState State, string Final)>? fol
     }, e);
 }
 
-/// <summary>Saves a finished file under a new name. It never writes over anything, and a failure leaves nothing behind.</summary>
-public static class NewFile
+/// <summary>Names for files Orbit makes.</summary>
+internal static class NewName
 {
-    private const int MaxTries = 1000, MaxStem = 200;
+    internal const int MaxTries = 1000;
+    private const int MaxStem = 200;
 
     private static readonly HashSet<string> Devices = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -156,59 +249,6 @@ public static class NewFile
         "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "COM¹", "COM²", "COM³",
         "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9", "LPT¹", "LPT²", "LPT³",
     };
-
-    /// <param name="write">Fills the file. It has a temporary name until it’s finished, so nothing else picks up half a result.</param>
-    /// <param name="fromInternet">Marks the result as downloaded, so Windows still warns about what's inside.</param>
-    /// <returns>Where it was saved.</returns>
-    /// <exception cref="FileProblem" />
-    public static async Task<string> SaveAsync(string folder, string stem, string extension, Func<FileStream, Task> write, CancellationToken cancel, Func<bool>? fromInternet = null)
-    {
-        var temp = Path.Combine(folder, $"Orbit unfinished {Guid.NewGuid():N}.tmp");
-        var created = false;
-        try
-        {
-            await using (var file = new FileStream(FileGuard.Raw(temp), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
-            {
-                created = true;
-                await write(file).ConfigureAwait(false);
-                cancel.ThrowIfCancellationRequested();
-                file.Flush(flushToDisk: true);
-            }
-            if (fromInternet?.Invoke() == true) DownloadMark.Add(temp);
-            cancel.ThrowIfCancellationRequested();
-            var saved = Move(temp, folder, Stem(stem), extension);
-            created = false;
-            return saved;
-        }
-        catch (Exception e) when (FileGuard.IsFileError(e)) { throw FileGuard.Unsaved(e); }
-        finally { if (created) Delete(temp); }
-    }
-
-    private static string Move(string temp, string folder, string stem, string extension)
-    {
-        for (var n = 1; n <= MaxTries; n++)
-        {
-            var target = Path.Combine(folder, (n == 1 ? stem : $"{stem} ({n})") + extension);
-            // Windows refuses to move onto anything that exists, even if it appeared just now.
-            try { File.Move(FileGuard.Raw(temp), FileGuard.Raw(target), overwrite: false); return target; }
-            catch (IOException e) when ((e.HResult & 0xFFFF) is 80 or 183) { }
-        }
-        throw new FileProblem($"There are already {MaxTries:N0} files with that name. Choose another folder.");
-    }
-
-    private static void Delete(string temp)
-    {
-        for (var attempt = 1; ; attempt++)
-        {
-            // Antivirus programs can hold a new file for a moment.
-            try { File.Delete(FileGuard.Raw(temp)); return; }
-            catch (Exception e) when (FileGuard.IsFileError(e))
-            {
-                if (attempt == 5) return;
-                Thread.Sleep(40 * attempt);
-            }
-        }
-    }
 
     /// <summary>A name that is short enough to number and that Windows won't mistake for a device.</summary>
     internal static string Stem(string name)
@@ -236,9 +276,14 @@ public static class DownloadMark
     }
 
     /// <summary>Drives that can't hold the mark, such as many USB sticks, go without, as they do for browsers.</summary>
-    internal static void Add(string path)
+    public static void Add(string path)
     {
-        try { File.WriteAllText(FileGuard.Raw(path) + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n"); }
+        try
+        {
+            // The file itself is already open with the right to delete it, which this has to allow.
+            using var mark = new FileStream(FileGuard.Raw(path) + ":Zone.Identifier", FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+            mark.Write("[ZoneTransfer]\r\nZoneId=3\r\n"u8);
+        }
         catch (Exception e) when (FileGuard.IsFileError(e) || e is ArgumentException or NotSupportedException) { }
     }
 }

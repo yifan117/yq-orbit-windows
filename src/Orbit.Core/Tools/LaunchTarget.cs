@@ -73,9 +73,23 @@ public static class LaunchTarget
             FileSystemInfo item = attributes.HasFlag(FileAttributes.Directory) ? new DirectoryInfo(path) : new FileInfo(path);
             // Cloud files and Store apps use the same mark without being links. A volume mounted in a folder is on this PC.
             var link = item.LinkTarget;
-            return (true, link is null || link.Contains(@"\Volume{", StringComparison.OrdinalIgnoreCase) ? null : link);
+            return (true, link is null || IsVolume(link, path) ? null : link);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (false, null); }
+    }
+
+    /// <summary>
+    /// A mounted volume reads as "Volume{id}\" with nothing in front. An ordinary link could hold the same text to hide
+    /// where it leads, but only if something beside it has that name, and then it's followed like any other.
+    /// </summary>
+    private static bool IsVolume(string link, string path)
+    {
+        const string name = "Volume";
+        var id = link.TrimEnd('\\');
+        if (id.StartsWith(@"\\?\", StringComparison.Ordinal) || id.StartsWith(@"\??\", StringComparison.Ordinal)) id = id[4..];
+        if (!id.StartsWith(name, StringComparison.OrdinalIgnoreCase) || !Guid.TryParseExact(id[name.Length..], "B", out _)) return false;
+        try { File.GetAttributes(Path.Combine(Path.GetDirectoryName(path)!, id)); return false; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return e is FileNotFoundException or DirectoryNotFoundException; }
     }
 
     public static bool IsNetwork(string path)

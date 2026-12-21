@@ -49,7 +49,8 @@ try {
     $before = (Get-FileHash "$root\Beach_day.jpg").Hash
 
     $shelf = 'Beach_day.jpg', 'Broken.png', 'Trip', 'Big' | ForEach-Object { Join-Path $root $_ }
-    [IO.File]::WriteAllText("$root\data\settings.json", (@{ Shelf = $shelf } | ConvertTo-Json))
+    $settings = @{ Shelf = $shelf } | ConvertTo-Json
+    [IO.File]::WriteAllText("$root\data\settings.json", $settings)
     $env:ORBIT_DATA_DIR = "$root\data"
     $script:p = Start-Process $Exe '--background' -PassThru
     $null = $script:p.Handle
@@ -99,6 +100,17 @@ try {
     Check 'it carries on while Orbit is closed up' (Unfinished)
     Check 'Orbit can quit partway' ((Request-Quit) -and $script:p.WaitForExit(10000) -and $script:p.ExitCode -eq 0)
     Check 'and still removes what it had written' (!(Unfinished) -and !(Test-Path "$root\Big.zip"))
+
+    # Orbit is killed without warning, as in a crash.
+    [IO.File]::WriteAllText("$root\data\settings.json", $settings)
+    $script:p = Start-Process $Exe '--background' -PassThru
+    $null = $script:p.Handle
+    Press $win 'Open Orbit'; Press $win 'Shelf'; Press $win 'Convert & zip'; Press $win 'Create ZIP'
+    $null = Until 20000 { @(Get-ChildItem $root -Filter '*.tmp' | Where-Object Length -gt 10MB).Count -gt 0 }
+    Check 'a ZIP is partly written' (Unfinished)
+    $script:p.Kill(); $null = $script:p.WaitForExit(5000)
+    Check 'a crash leaves nothing behind' (Until 3000 { !(Unfinished) })
+    Check 'and no ZIP' (!(Test-Path "$root\Archive (2).zip"))
     Check 'no errors were logged' (!(Test-Path "$root\data\errors.log"))
 }
 finally {

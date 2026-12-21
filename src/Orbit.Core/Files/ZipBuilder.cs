@@ -41,8 +41,12 @@ public sealed class ZipBuilder(FileGuard guard)
         var (entries, links) = List(items, cancel);
         var files = entries.Count(e => !e.IsFolder);
         var stem = items is [var only] ? only.IsFolder ? only.Name : Path.GetFileNameWithoutExtension(only.Name) : "Archive";
-        var downloaded = false;
-        var path = await NewFile.SaveAsync(output, stem, ".zip", file =>
+        var downloaded = entries.Any(e =>
+        {
+            cancel.ThrowIfCancellationRequested();
+            return !e.IsFolder && DownloadMark.Has(e.Real);
+        });
+        var path = await guard.SaveAsync(output, stem, ".zip", file =>
         {
             using var zip = new ZipArchive(file, ZipArchiveMode.Create, leaveOpen: true);
             var buffer = new byte[Block];
@@ -54,11 +58,10 @@ public sealed class ZipBuilder(FileGuard guard)
                 packed.LastWriteTime = ZipTime(entry.Modified);
                 if (entry.IsFolder) continue;
                 Copy(entry, packed, buffer, ref bytes, cancel);
-                downloaded = downloaded || DownloadMark.Has(entry.Real);
                 progress?.Report((++done, files));
             }
             return Task.CompletedTask;
-        }, cancel, () => downloaded).ConfigureAwait(false);
+        }, cancel, downloaded).ConfigureAwait(false);
         return new(path, files, links);
     }
 
