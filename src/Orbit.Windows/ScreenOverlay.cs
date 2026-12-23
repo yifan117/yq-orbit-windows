@@ -90,7 +90,7 @@ internal sealed class ScreenOverlay
         SystemEvents.DisplaySettingsChanged -= OnDisplays;
         SystemEvents.PowerModeChanged -= OnPower;
         _dispatcher.UnhandledException -= OnFault;
-        foreach (var cover in _covers)
+        foreach (var cover in _covers.ToList()) // Each leaves the list as it closes.
         {
             try { cover.Vanish(); }
             catch (Exception e) { ErrorLog.Write(e); }
@@ -103,6 +103,8 @@ internal sealed class ScreenOverlay
         var now = Environment.TickCount64;
         if (now - _used > _idleLimit.TotalMilliseconds) { End(PickEnd.Interrupted); return; }
         if (!_live) return;
+        // Windows' own notice can come before the picker is listening for it.
+        if (!ScreenReader.Displays().SequenceEqual(_displays.Select(d => d.Bounds))) { End(PickEnd.Interrupted); return; }
         // Without the keyboard, Esc wouldn't work. So if another window has it, get out of the way.
         var front = NativeMethods.GetForegroundWindow();
         if (_covers.Exists(c => c.Handle == front)) _wasInFront = true;
@@ -300,6 +302,7 @@ internal sealed class ScreenOverlay
         protected override void OnClosed(EventArgs e)
         {
             base.OnClosed(e);
+            _owner._covers.Remove(this);
             _owner.End(PickEnd.Interrupted); // Alt+F4, or Orbit is quitting. Does nothing after an ordinary end.
         }
     }

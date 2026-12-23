@@ -120,7 +120,7 @@ public sealed class ScreenToolTests(OrbitFixture orbit)
         Assert.True(Until(() => end.IsCompleted));
         Assert.Equal(PickEnd.Picked, end.Result);
         Assert.Equal(new ScreenArea(-8900, -400, -8699, -379), pick.Selection);
-        Assert.All(overlay.Covers, c => Assert.False(c.IsVisible));
+        Assert.Empty(overlay.Covers);
         Assert.Equal(before, GetForegroundWindow());
     });
 
@@ -174,7 +174,8 @@ public sealed class ScreenToolTests(OrbitFixture orbit)
         }
         finally { Dispatcher.CurrentDispatcher.UnhandledException -= Swallow; }
         Assert.Equal(expected, end.Result);
-        Assert.All(overlay.Covers, c => Assert.False(c.IsVisible));
+        Assert.Empty(overlay.Covers);
+        Assert.False(File.Exists(Path.Combine(orbit.Folder, "errors.log")));
         Assert.DoesNotContain(Application.Current.Windows.OfType<Window>(), w => w.IsVisible);
     });
 
