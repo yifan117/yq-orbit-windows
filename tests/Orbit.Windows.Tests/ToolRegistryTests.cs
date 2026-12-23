@@ -16,6 +16,9 @@ public class ToolRegistryTests
     [InlineData("notes", "Quick notes")]
     [InlineData("prompter", "Prompter")]
     [InlineData("stopwatch", "Stopwatch")]
+    [InlineData("capture", "Capture")]
+    [InlineData("copy-text", "Copy text")]
+    [InlineData("eyedropper", "Eyedropper")]
     public void SavedIdsKeepTheirMeaning(string id, string name) => Assert.Equal(name, ToolRegistry.Tool(id).Name);
 
     [Fact]

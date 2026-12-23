@@ -156,7 +156,7 @@ internal static class ImageConverter
         static bool FileFull(Exception e) => (e.HResult & 0xFFFF) is 39 or 112;
     }
 
-    private static async Task EncodeAsync(Stream target, Guid codec, SoftwareBitmap bitmap, CancellationToken cancel)
+    internal static async Task EncodeAsync(Stream target, Guid codec, SoftwareBitmap bitmap, CancellationToken cancel)
     {
         using var stream = new CancellableStream(target, cancel).AsRandomAccessStream();
         BitmapPropertySet options = codec == BitmapEncoder.JpegEncoderId || codec == BitmapEncoder.HeifEncoderId

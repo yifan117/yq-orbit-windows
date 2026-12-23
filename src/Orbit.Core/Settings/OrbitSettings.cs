@@ -44,6 +44,8 @@ public sealed class OrbitSettings
     public List<string>? FavouriteTools { get; set; }
     public List<string> LauncherApps { get; set; } = [];
     public List<Snippet> Snippets { get; set; } = [];
+    /// <summary>Where Capture saves. Null means Pictures.</summary>
+    public string? CaptureFolder { get; set; }
     public double PrompterSpeed { get; set; } = PrompterScroll.DefaultSpeed;
     /// <summary>Null when the stopwatch is at zero.</summary>
     public LapTimerState? Stopwatch { get; set; }
