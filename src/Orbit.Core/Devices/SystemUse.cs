@@ -23,6 +23,17 @@ public sealed record BatteryState(int? Percent, bool PluggedIn, bool Charging, T
 /// <summary>Running totals since a drive or network adapter started.</summary>
 public readonly record struct Traffic(ulong In, ulong Out);
 
+/// <param name="Address">Its hardware address, or 0 if it has none. Only used to tell adapters apart, and never kept.</param>
+public readonly record struct NetworkAdapter(ulong Id, ulong Address, Traffic Total)
+{
+    /// <summary>
+    /// Virtual machines can have two adapters for one connection, which share an address and both count its traffic.
+    /// Only the one with the lower number is counted, so it's the same one each time.
+    /// </summary>
+    public static Dictionary<ulong, Traffic> Totals(IEnumerable<NetworkAdapter> adapters) =>
+        adapters.GroupBy(a => a.Address == 0 ? (a.Id, 0UL) : (0UL, a.Address)).Select(g => g.MinBy(a => a.Id)).ToDictionary(a => a.Id, a => a.Total);
+}
+
 /// <summary>What Windows says at one moment. Anything it couldn't read is null.</summary>
 /// <param name="AtMs">Milliseconds that only go up, including while the PC sleeps.</param>
 /// <param name="Cpu">Time spent idle, and all time, across every processor.</param>

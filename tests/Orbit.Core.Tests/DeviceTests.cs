@@ -187,6 +187,15 @@ public class SystemUseTests
         Assert.Null(SystemUse.Between(At(1000, network: []), At(2000, network: new() { [3] = new(9, 9) })).Network);
     }
 
+    [Fact]
+    public void TwoAdaptersForOneConnectionCountOnce()
+    {
+        // As on a virtual machine with accelerated networking. The last two have no address, so they stay apart.
+        var totals = NetworkAdapter.Totals([new(9, 0xAB, new(223, 3)), new(4, 0xAB, new(217, 3)), new(5, 0xCD, new(1, 1)), new(6, 0, new(2, 2)), new(7, 0, new(2, 2))]);
+        Assert.Equal(new ulong[] { 4, 5, 6, 7 }, totals.Keys.Order());
+        Assert.Equal(new Traffic(217, 3), totals[4]);
+    }
+
     [Theory]
     [InlineData(0, "0 bytes")]
     [InlineData(1, "1 byte")]

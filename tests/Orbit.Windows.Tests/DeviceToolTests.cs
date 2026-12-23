@@ -277,10 +277,11 @@ public sealed class DeviceToolTests(OrbitFixture orbit)
         Assert.True(now.Memory!.Value.Used < now.Memory.Value.Total);
         Assert.True(now.Space!.Value.Free < now.Space.Value.Total);
         Assert.NotNull(now.Network);
-        // Check the layout of Windows' table against .NET's own reading of it.
-        var totals = NetworkInterface.GetAllNetworkInterfaces().Select(n => (ulong)n.GetIPStatistics().BytesReceived).ToList();
+        // Check the layout of Windows' table against .NET's own reading of it. Two adapters for one connection differ by a few per cent.
+        var totals = NetworkInterface.GetAllNetworkInterfaces().Select(n => (double)n.GetIPStatistics().BytesReceived).ToList();
         foreach (var adapter in now.Network!.Values)
-            Assert.True(totals.Any(t => t >= adapter.In && t - adapter.In < 1UL << 30), $"{adapter.In} isn't one of {string.Join(", ", totals)}. Windows' table: {WindowsSystem.DescribeAdapters()}");
+            Assert.True(totals.Any(t => Math.Abs(t - adapter.In) <= Math.Max(t / 10, 1 << 24)), $"{adapter.In} isn't close to any of {string.Join(", ", totals)}.");
+        Assert.True(now.Network.Values.Sum(a => (double)a.In) <= totals.Sum() * 1.1 + (1 << 24), "Some traffic is counted twice.");
 
         foreach (var device in new WindowsAudio().Read().Devices) Assert.True(device.Id.Length > 0 && device.Name.Length > 0);
         foreach (var device in new WindowsDevices().Read().Devices) Assert.True(device.Battery is null or (>= 0 and <= 100));

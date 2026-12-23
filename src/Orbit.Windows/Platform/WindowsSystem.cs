@@ -66,37 +66,25 @@ internal sealed partial class WindowsSystem : ISystemReader
         {
             var count = *(uint*)table;
             var rows = (Adapter*)(table + 8);
-            var found = new Dictionary<ulong, Traffic>();
+            var found = new List<NetworkAdapter>();
             for (var i = 0u; i < count; i++)
             {
                 ref readonly var row = ref rows[i];
-                if ((row.Flags & (hardware | filter)) == hardware && row.State == up) found[row.Luid] = new Traffic(row.InOctets, row.OutOctets);
+                if ((row.Flags & (hardware | filter)) == hardware && row.State == up) 
+                    found.Add(new NetworkAdapter(row.Luid, row.AddressLength == 6 ? row.Address & 0xFFFF_FFFF_FFFF : 0, new Traffic(row.InOctets, row.OutOctets)));
             }
-            return found;
+            return NetworkAdapter.Totals(found);
         }
         finally { FreeMibTable(table); }
     }
 
-    /// <summary>Numbers only, for a failed test.</summary>
-    internal static unsafe string DescribeAdapters()
-    {
-        if (GetIfTable2(out var table) != 0) return "none";
-        try
-        {
-            var rows = (Adapter*)(table + 8);
-            var lines = new List<string>();
-            for (var i = 0u; i < *(uint*)table; i++)
-                if (rows[i].State == 1) lines.Add($"type {rows[i].Luid >> 48} flags {rows[i].Flags:x2} in {rows[i].InOctets} out {rows[i].OutOctets}");
-            return string.Join("; ", lines);
-        }
-        finally { FreeMibTable(table); }
-    }
-
-    /// <summary>MIB_IF_ROW2, down to the last field used. The names and addresses in it are never read.</summary>
+    /// <summary>MIB_IF_ROW2, down to the last field used. The names in it are never read, and the address is only compared with the others.</summary>
     [StructLayout(LayoutKind.Explicit, Size = 1352)]
     internal struct Adapter
     {
         [FieldOffset(0)] public ulong Luid;
+        [FieldOffset(1056)] public uint AddressLength;
+        [FieldOffset(1060)] public ulong Address;
         [FieldOffset(1152)] public byte Flags;
         [FieldOffset(1156)] public int State;
         [FieldOffset(1208)] public ulong InOctets;
