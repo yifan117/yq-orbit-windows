@@ -77,6 +77,21 @@ internal sealed partial class WindowsSystem : ISystemReader
         finally { FreeMibTable(table); }
     }
 
+    /// <summary>Numbers only, for a failed test.</summary>
+    internal static unsafe string DescribeAdapters()
+    {
+        if (GetIfTable2(out var table) != 0) return "none";
+        try
+        {
+            var rows = (Adapter*)(table + 8);
+            var lines = new List<string>();
+            for (var i = 0u; i < *(uint*)table; i++)
+                if (rows[i].State == 1) lines.Add($"type {rows[i].Luid >> 48} flags {rows[i].Flags:x2} in {rows[i].InOctets} out {rows[i].OutOctets}");
+            return string.Join("; ", lines);
+        }
+        finally { FreeMibTable(table); }
+    }
+
     /// <summary>MIB_IF_ROW2, down to the last field used. The names and addresses in it are never read.</summary>
     [StructLayout(LayoutKind.Explicit, Size = 1352)]
     internal struct Adapter

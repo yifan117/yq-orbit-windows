@@ -257,7 +257,7 @@ public sealed class DeviceToolTests(OrbitFixture orbit)
             Assert.True(slider.IsKeyboardFocused);
             Named<Button>(view, "Mute Headset mic").Focus();
             Click(view, "Mute Headset mic");
-            Assert.True(Until(() => Named<Button>(view, "Unmute Headset mic").IsKeyboardFocused));
+            Assert.True(Until(() => Has<Button>(view, "Unmute Headset mic") && Named<Button>(view, "Unmute Headset mic").IsKeyboardFocused));
 
             audio.Devices = [Mic];
             Assert.True(Ticking(view, () => Named<Button>(view, "Choose the output in Windows Settings").IsKeyboardFocused));
@@ -279,7 +279,8 @@ public sealed class DeviceToolTests(OrbitFixture orbit)
         Assert.NotNull(now.Network);
         // Check the layout of Windows' table against .NET's own reading of it.
         var totals = NetworkInterface.GetAllNetworkInterfaces().Select(n => (ulong)n.GetIPStatistics().BytesReceived).ToList();
-        foreach (var adapter in now.Network!.Values) Assert.Contains(totals, t => t >= adapter.In && t - adapter.In < 1UL << 30);
+        foreach (var adapter in now.Network!.Values)
+            Assert.True(totals.Any(t => t >= adapter.In && t - adapter.In < 1UL << 30), $"{adapter.In} isn't one of {string.Join(", ", totals)}. Windows' table: {WindowsSystem.DescribeAdapters()}");
 
         foreach (var device in new WindowsAudio().Read().Devices) Assert.True(device.Id.Length > 0 && device.Name.Length > 0);
         foreach (var device in new WindowsDevices().Read().Devices) Assert.True(device.Battery is null or (>= 0 and <= 100));
