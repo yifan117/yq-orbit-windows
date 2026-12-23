@@ -72,6 +72,7 @@ internal static class Snapshots
                 History(DateOnly.FromDateTime(now.DateTime)));
             await Save(island, folder, "51-usage");
 
+            SampleDevices.Use(); // Before Tools opens, so no picture can name a real device.
             await Tab(IslandTab.Tools, "60-tools");
             var tools = (ToolsView)island.Page.Content;
             foreach (var text in new[] { "https://example.com/orbit", "Meeting notes\nSecond line", "0.1.0" }) host.Clipboard.Record(text, now);
@@ -90,6 +91,11 @@ internal static class Snapshots
             {
                 if (tool.Id == "app-volume") continue; // Would show the apps really playing sound.
                 tools.Open(tool.Id);
+                if (tool.Id == "system-stats") // Speeds need two readings.
+                {
+                    await Task.Delay(1100);
+                    tools.Refresh();
+                }
                 await Save(island, folder, $"{index++}-{tool.Id}");
             }
             tools.Edit();

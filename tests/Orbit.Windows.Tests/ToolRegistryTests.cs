@@ -16,6 +16,10 @@ public class ToolRegistryTests
     [InlineData("notes", "Quick notes")]
     [InlineData("prompter", "Prompter")]
     [InlineData("stopwatch", "Stopwatch")]
+    [InlineData("app-volume", "App volume")]
+    [InlineData("audio-mic", "Audio & mic")]
+    [InlineData("system-stats", "System stats")]
+    [InlineData("devices", "Devices")]
     public void SavedIdsKeepTheirMeaning(string id, string name) => Assert.Equal(name, ToolRegistry.Tool(id).Name);
 
     [Fact]

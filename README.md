@@ -21,7 +21,7 @@ To remove a copy from the ZIP, turn off its startup setting if you use it, quit 
 - **Focus** runs focus and break timers, with presets and an optional automatic next timer.
 - **Awake** stops your PC going to sleep on its own, for a set time or until you stop it. Choosing Sleep or closing the lid still works as usual.
 - **AI usage** shows what is left of your ChatGPT and Claude allowances, and can estimate token costs from local logs.
-- **Tools** has an app launcher, quick notes, a prompter, a stopwatch, snippets, clipboard history, app volume, world clocks, a math pad, text cleanup, dev tools, text comparison and a file converter. Search finds them by name or purpose, so *timezone* finds World clocks.
+- **Tools** has an app launcher, quick notes, a prompter, a stopwatch, snippets, clipboard history, app volume, audio and microphone controls, system stats, connected devices, world clocks, a math pad, text cleanup, dev tools, text comparison and a file converter. Search finds them by name or purpose, so *timezone* finds World clocks.
 
 Orbit starts as a notch at the top of the screen. Click it to open. Drag it away and it becomes a pill you can leave anywhere. Drag it back to the top centre, or choose **Return to the top** in its menu, to dock it again.
 
@@ -55,6 +55,16 @@ Choose **Convert & zip** on the Shelf, or find it in Tools. It works with what's
 Everything happens on this PC. Files on other computers, and cloud files that aren't downloaded, are refused with a message. Orbit doesn't open ZIP files, as File Explorer already does, and it doesn't make GIFs from videos.
 
 ![Convert & zip, with a photo and three documents ready to pack](docs/images/convert-zip.png)
+
+### Audio, system stats and devices
+
+- **Audio & mic** lists your speakers and microphones, and changes the volume of each or mutes it. **Mute all** mutes every microphone. Windows doesn't offer apps a supported way to change the default device, so **Choose in Windows** opens its sound settings for that. Orbit never records or listens.
+- **System stats** shows processor and memory use, disk and network speeds, free space on the Windows drive, and the battery if there is one. Network counts connected physical adapters.
+- **Devices** lists connected Bluetooth devices, and anything else that tells Windows its battery level. Many Bluetooth headphones don't give Windows a level that apps can read, so they show as *Level unknown*. Orbit doesn't search for or pair with new devices.
+
+These pages read from Windows only while you can see them. Device names aren't saved or logged.
+
+![Two speakers and two microphones, system stats, and four devices with one battery level unknown](docs/images/audio-stats-devices.png)
 
 On Windows 11, **Liquid glass** in Settings blurs what is behind Orbit. It is off until you turn it on. Windows draws the blur, so Orbit never sees your screen. Orbit goes back to its solid look when transparency effects are off, or when you use a contrast theme, energy saver or Remote Desktop.
 
