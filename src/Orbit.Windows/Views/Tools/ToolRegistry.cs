@@ -1,5 +1,6 @@
 using Orbit.Core.Settings;
 using Orbit.Core.Tools;
+using Orbit.Windows.Platform;
 
 namespace Orbit.Windows.Views.Tools;
 
@@ -34,6 +35,9 @@ internal static class ToolRegistry
         new("dev-tools", "Dev tools", Glyphs.Code, "developer json format minify url base64 uuid guid sha256 hash unix timestamp", () => new DevTool()),
         new("compare-text", "Compare text", Glyphs.Compare, "diff differences changes revisions side by side", () => new CompareTool()),
         new("convert-zip", "Convert & zip", Glyphs.Convert, "image photo picture jpeg jpg png heic tiff pdf webp archive compress files folders", () => new ConvertTool()),
+        new("audio-mic", "Audio & mic", Glyphs.Microphone, "sound microphone speakers headphones headset input output volume mute unmute", () => new AudioTool(DeviceSources.Audio)),
+        new("system-stats", "System stats", Glyphs.Stats, "cpu processor memory ram disk drive network speed battery performance monitor", () => new StatsTool(DeviceSources.System)),
+        new("devices", "Devices", Glyphs.Devices, "bluetooth battery level charge headphones mouse keyboard connected", () => new DevicesTool(DeviceSources.Devices)),
     ];
 
     public static readonly IReadOnlyList<PageEntry> Pages =

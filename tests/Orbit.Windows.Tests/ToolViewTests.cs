@@ -82,11 +82,19 @@ public sealed class OrbitFixture : IDisposable
     }
 }
 
+/// <summary>A process can only have one app, so every class that shows a tool shares it.</summary>
+[CollectionDefinition(Name)]
+public sealed class OrbitCollection : ICollectionFixture<OrbitFixture>
+{
+    public const string Name = "Orbit";
+}
+
 /// <summary>
 /// Uses the tools in a real window. Keys are raised inside this process, so nothing reaches another app, and the window
 /// never becomes active except in a <see cref="HostedFactAttribute"/> test.
 /// </summary>
-public sealed class ToolViewTests(OrbitFixture orbit) : IClassFixture<OrbitFixture>
+[Collection(OrbitCollection.Name)]
+public sealed class ToolViewTests(OrbitFixture orbit)
 {
     private string Note => Path.Combine(orbit.Folder, "note.txt");
 
