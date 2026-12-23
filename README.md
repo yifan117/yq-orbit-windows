@@ -21,7 +21,7 @@ To remove a copy from the ZIP, turn off its startup setting if you use it, quit 
 - **Focus** runs focus and break timers, with presets and an optional automatic next timer.
 - **Awake** stops your PC going to sleep on its own, for a set time or until you stop it. Choosing Sleep or closing the lid still works as usual.
 - **AI usage** shows what is left of your ChatGPT and Claude allowances, and can estimate token costs from local logs.
-- **Tools** has an app launcher, quick notes, a prompter, a stopwatch, snippets, clipboard history, app volume, world clocks, a math pad, text cleanup, dev tools, text comparison and a file converter. Search finds them by name or purpose, so *timezone* finds World clocks.
+- **Tools** has an app launcher, quick notes, a prompter, a stopwatch, snippets, clipboard history, app volume, world clocks, a math pad, text cleanup, dev tools, text comparison, a file converter, screenshots, text copied from the screen and an eyedropper. Search finds them by name or purpose, so *timezone* finds World clocks.
 
 Orbit starts as a notch at the top of the screen. Click it to open. Drag it away and it becomes a pill you can leave anywhere. Drag it back to the top centre, or choose **Return to the top** in its menu, to dock it again.
 
@@ -56,6 +56,18 @@ Everything happens on this PC. Files on other computers, and cloud files that ar
 
 ![Convert & zip, with a photo and three documents ready to pack](docs/images/convert-zip.png)
 
+### Capture, copy text and eyedropper
+
+These look at your screen only when you press their buttons. Orbit steps out of the way, takes a still picture of each display and lets you pick from it. **Esc** or a right-click cancels. The picker also closes if you lock the PC, a display changes, another window comes forward or you leave it for two minutes.
+
+- **Capture** takes an area, a window or a whole display. Then copy it, save it as a PNG or add it to the Shelf, which saves it first. It saves in Pictures unless you choose another folder, and never replaces a file. A window is captured as it appears, so anything in front of it is included. Orbit doesn't record video.
+- **Copy text** reads the words in an area with the text recognition built into Windows, and copies them. It needs a Windows language that includes recognition, and says so if there isn't one.
+- **Eyedropper** copies the colour of any pixel as a hex code such as `#FF8229`, with a magnified view to aim with.
+
+The arrow keys move the pointer one pixel, or ten with **Shift**, and **Enter** picks. For an area, press **Enter** at two opposite corners. Apps can block screenshots, and Orbit leaves their windows blank or missing. On an HDR display, colours are the standard ones Windows gives Orbit.
+
+![Picking an area, the eyedropper's magnified view, and a capture ready to copy or save](docs/images/capture.png)
+
 On Windows 11, **Liquid glass** in Settings blurs what is behind Orbit. It is off until you turn it on. Windows draws the blur, so Orbit never sees your screen. Orbit goes back to its solid look when transparency effects are off, or when you use a contrast theme, energy saver or Remote Desktop.
 
 ![Orbit's solid look above its liquid glass look, over light, dark and busy backgrounds](docs/images/liquid-glass.png)
@@ -72,9 +84,10 @@ Copies from the ZIP link to the release page. Installed copies are designed to u
 
 ## Privacy
 
-Orbit has no account, analytics or server of its own. These features are off until you turn them on:
+Orbit has no account, analytics or server of its own. These features do nothing until you turn them on or use them:
 
 - **Clipboard history** stays in memory, is cleared when you quit, and skips copies that password managers mark as private.
+- **Screen tools** read the screen only when you use one. The picture is held only in memory unless you save or copy it. Discarding it or quitting clears it, and Orbit uploads nothing. If clipboard history or sync is on in Windows, it may keep pictures, text and colours you copy. A folder that syncs, such as Pictures in OneDrive, also syncs captures saved there.
 - **Allowance checks** run the Codex or Claude Code program already on your PC, which contacts its own provider. Orbit never reads your sign-in details.
 - **Daily update checks** ask GitHub for this app's list of releases. Orbit sends no version, account or identifier.
 - **Local history** reads token counts from Codex and Claude Code logs on your PC. Nothing is uploaded.

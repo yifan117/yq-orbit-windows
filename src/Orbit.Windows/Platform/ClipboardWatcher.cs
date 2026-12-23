@@ -45,6 +45,21 @@ public sealed class ClipboardWatcher : IDisposable
     {
         var data = new DataObject();
         data.SetText(text);
+        return Copy(data);
+    }
+
+    /// <summary>Copies a picture, with a PNG for apps that prefer one.</summary>
+    /// <returns>False when another app kept the clipboard busy.</returns>
+    public bool Copy(System.Windows.Media.Imaging.BitmapSource picture, byte[] png)
+    {
+        var data = new DataObject();
+        data.SetImage(picture);
+        data.SetData("PNG", new System.IO.MemoryStream(png));
+        return Copy(data);
+    }
+
+    private static bool Copy(DataObject data)
+    {
         data.SetData(OwnCopy, new System.IO.MemoryStream([1]));
         for (var attempt = 0; attempt < 5; attempt++)
         {

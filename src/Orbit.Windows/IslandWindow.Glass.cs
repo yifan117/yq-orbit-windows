@@ -117,7 +117,7 @@ public partial class IslandWindow
     {
         if (_glass is null) return;
         var at = NativeMethods.Bounds(island);
-        _glass.Follow(island, at.Left, at.Top, at.Right - at.Left, at.Bottom - at.Top, IsVisible);
+        _glass.Follow(island, at.Left, at.Top, at.Right - at.Left, at.Bottom - at.Top, IsVisible && !_aside);
     }
 
     private void CloseGlass()

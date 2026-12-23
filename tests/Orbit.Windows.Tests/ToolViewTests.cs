@@ -82,11 +82,16 @@ public sealed class OrbitFixture : IDisposable
     }
 }
 
+/// <summary>Shares one Orbit, since a process can only have one WPF app.</summary>
+[CollectionDefinition("Orbit")]
+public sealed class OrbitCollection : ICollectionFixture<OrbitFixture>;
+
 /// <summary>
 /// Uses the tools in a real window. Keys are raised inside this process, so nothing reaches another app, and the window
 /// never becomes active except in a <see cref="HostedFactAttribute"/> test.
 /// </summary>
-public sealed class ToolViewTests(OrbitFixture orbit) : IClassFixture<OrbitFixture>
+[Collection("Orbit")]
+public sealed class ToolViewTests(OrbitFixture orbit)
 {
     private string Note => Path.Combine(orbit.Folder, "note.txt");
 

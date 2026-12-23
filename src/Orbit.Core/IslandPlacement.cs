@@ -4,6 +4,17 @@ namespace Orbit.Core;
 public readonly record struct ScreenArea(int Left, int Top, int Right, int Bottom)
 {
     public int CentreX => Left + (Right - Left) / 2;
+    public int Width => Right - Left;
+    public int Height => Bottom - Top;
+
+    public bool Contains(int x, int y) => x >= Left && x < Right && y >= Top && y < Bottom;
+
+    /// <returns>Null when they don't meet.</returns>
+    public ScreenArea? Overlap(ScreenArea other)
+    {
+        var both = new ScreenArea(Math.Max(Left, other.Left), Math.Max(Top, other.Top), Math.Min(Right, other.Right), Math.Min(Bottom, other.Bottom));
+        return both.Right > both.Left && both.Bottom > both.Top ? both : null;
+    }
 }
 
 /// <summary>
