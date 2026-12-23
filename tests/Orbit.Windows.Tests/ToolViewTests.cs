@@ -454,6 +454,7 @@ public sealed class ToolViewTests(OrbitFixture orbit)
             Find("chronometer");
             Assert.True(Until(() => (Keyboard.FocusedElement as Button)?.Content as string == "Start"));
             Press((UIElement)Keyboard.FocusedElement, Key.S);
+            Wait(0.1); // Stopped within one tick of Windows' clock, it would still be at zero.
             var lap = Button(tools, "Lap");
             lap.Focus();
             Assert.True(lap.IsKeyboardFocused);
