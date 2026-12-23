@@ -1,0 +1,32 @@
+name: Measure (temporary)
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false, path: after }
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false, path: before, ref: main }
+      - uses: actions/setup-dotnet@v6
+        with: { dotnet-version: 8.0.x }
+      - run: |
+          foreach ($v in 'before', 'after') { dotnet publish $v/src/Orbit.Windows -c Release -r win-x64 --self-contained true -o out/$v; if ($LASTEXITCODE) { throw 'Build failed' } }
+      - shell: powershell
+        run: |
+          $rows = foreach ($run in 0..7) { foreach ($v in 'before', 'after') {
+            $env:ORBIT_DATA_DIR = "$pwd\data-$v"
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $p = Start-Process "$pwd\out\$v\Orbit.exe" '--background' -PassThru
+            $null = $p.WaitForInputIdle(20000); $start = $clock.ElapsedMilliseconds
+            Start-Sleep 3; $p.Refresh(); $cpu = $p.TotalProcessorTime.TotalMilliseconds
+            Start-Sleep 5; $p.Refresh()
+            if ($run) { [pscustomobject]@{ Version = $v; Start = $start; IdleCpuMs = $p.TotalProcessorTime.TotalMilliseconds - $cpu; PrivateMB = $p.PrivateMemorySize64 / 1MB } }
+            Stop-Process -Id $p.Id; $p.WaitForExit()
+          } }
+          $rows | Format-Table | Out-String
+          foreach ($g in $rows | Group-Object Version) { foreach ($k in 'Start', 'IdleCpuMs', 'PrivateMB') { $s = $g.Group.$k | Sort-Object; "MEDIAN $($g.Name) $k $([Math]::Round($s[3], 1)) (from $([Math]::Round($s[0], 1)) to $([Math]::Round($s[6], 1)))" } }
+          foreach ($v in 'before', 'after') { "SIZE $v $((Get-ChildItem out/$v -Recurse | Measure-Object Length -Sum).Sum)" }
